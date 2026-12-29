@@ -51,6 +51,12 @@ data class NeighbourhoodPlace(
         get() = String.format(java.util.Locale.US, "%.1f km", distanceKm)
 }
 
+enum class WalkingPace(val label: String, val kmPerHour: Double) {
+    RELAXED("Relaxed", 3.8),
+    STANDARD("Standard", 4.8),
+    BRISK("Brisk", 5.8),
+}
+
 data class PlanStop(
     val stopId: String,
     val place: NeighbourhoodPlace,
@@ -59,6 +65,9 @@ data class PlanStop(
     val stayLabel: String,
     val travelTip: String,
     val isExpanded: Boolean = false,
+    val walkingLegMinutes: Int = 12,
+    val arrivalEtaLabel: String? = null,
+    val departureEtaLabel: String? = null,
 )
 
 data class ConciergePlan(
@@ -70,6 +79,7 @@ data class ConciergePlan(
     val isSaved: Boolean = false,
     val isDemoAiGenerated: Boolean = true,
     val createdAt: Long = System.currentTimeMillis(),
+    val pace: WalkingPace = WalkingPace.STANDARD,
 ) {
     val totalDistanceKm: Double
         get() = stops.sumOf { it.estimatedLegKm }
@@ -77,8 +87,11 @@ data class ConciergePlan(
     val totalDistanceLabel: String
         get() = String.format(java.util.Locale.US, "%.1f km", totalDistanceKm)
 
+    val totalWalkingMinutes: Int
+        get() = stops.drop(1).sumOf { it.walkingLegMinutes }
+
     val totalDurationMinutes: Int
-        get() = stops.sumOf { it.estimatedStayMinutes } + ((stops.size - 1).coerceAtLeast(0) * 12)
+        get() = stops.sumOf { it.estimatedStayMinutes } + totalWalkingMinutes
 
     val totalDurationLabel: String
         get() {
@@ -109,7 +122,7 @@ enum class ThemeMode(val label: String) {
 }
 
 data class UserPreferences(
-    val themeMode: ThemeMode = ThemeMode.LIGHT,
+    val themeMode: ThemeMode = ThemeMode.DARK,
     val maxDistanceKm: Float = 2.5f,
     val preferQuietWorkspaces: Boolean = true,
     val prioritiseRewards: Boolean = true,

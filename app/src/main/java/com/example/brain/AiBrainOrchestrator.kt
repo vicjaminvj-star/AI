@@ -6,11 +6,13 @@ import com.example.brain.engines.KnowledgeDiscoveryEngine
 import com.example.brain.engines.PersonalMemoryEngine
 import com.example.brain.engines.ReasoningDecisionEngine
 import com.example.brain.engines.TrustAndSafetyEngine
+import com.example.brain.engines.WalkingRoutePlanner
 import com.example.brain.gateway.ModelGateway
 import com.example.brain.gateway.RoutingTier
 import com.example.brain.models.ActivityLogRecord
 import com.example.brain.models.AdaptiveBlock
 import com.example.brain.models.AgentId
+import com.example.brain.models.AiSentiment
 import com.example.brain.models.ApprovalRequest
 import com.example.brain.models.BrainLifecycleStage
 import com.example.brain.models.BrainTurnResponse
@@ -55,6 +57,7 @@ class AiBrainOrchestrator(
         feedbackBoosts: Map<String, Int>,
         onStageChange: (BrainLifecycleStage, SculptureState) -> Unit,
         onPreliminaryResponse: (BrainTurnResponse) -> Unit = {},
+        onToolCall: (toolName: String?, sentiment: AiSentiment) -> Unit = { _, _ -> },
     ): OrchestrationResult {
         val startTime = System.currentTimeMillis()
         val trace = mutableListOf<BrainLifecycleStage>()
@@ -62,9 +65,11 @@ class AiBrainOrchestrator(
 
         // 1. Trust & Safety input validation (prompt-injection check)
         onStageChange(BrainLifecycleStage.PERMISSION_VALIDATION, SculptureState.UNDERSTANDING)
+        onToolCall("security_policy_gate", AiSentiment.FOCUSED)
         trace += BrainLifecycleStage.PERMISSION_VALIDATION
         val safety = TrustAndSafetyEngine.validateInput(rawQuery)
         if (!safety.allowed) {
+            onToolCall("security_policy_gate", AiSentiment.CAUTION)
             val errLog = ActivityLogRecord(
                 id = UUID.randomUUID().toString(),
                 title = "Input blocked by policy",
@@ -147,6 +152,7 @@ class AiBrainOrchestrator(
 
         // 4. Memory Retrieval (scoped to relevant enabled records only)
         onStageChange(BrainLifecycleStage.MEMORY_RETRIEVAL, SculptureState.PROCESSING)
+        onToolCall("memory_retrieval", AiSentiment.CURIOUS)
         trace += BrainLifecycleStage.MEMORY_RETRIEVAL
         val relevantMemories = PersonalMemoryEngine.retrieveRelevant(query, memories, limit = 4)
         val memoryContext = if (relevantMemories.isEmpty()) {
@@ -193,6 +199,7 @@ class AiBrainOrchestrator(
         // Action / Memory proposals strictly use explicit approval gates before mutating state
         if (intent.category == IntentCategory.MEMORY_UPDATE) {
             onStageChange(BrainLifecycleStage.PERMISSION_VALIDATION, SculptureState.EXECUTING)
+            onToolCall("save_memory", AiSentiment.FOCUSED)
             val approval = ApprovalRequest(
                 id = "appr_${UUID.randomUUID()}",
                 title = "Save to Personal Memory",
@@ -241,6 +248,7 @@ class AiBrainOrchestrator(
 
         if (intent.category == IntentCategory.ACTION_EXECUTION) {
             onStageChange(BrainLifecycleStage.PERMISSION_VALIDATION, SculptureState.EXECUTING)
+            onToolCall("schedule_reminder_preview", AiSentiment.FOCUSED)
             val approval = ApprovalRequest(
                 id = "appr_${UUID.randomUUID()}",
                 title = "Draft Reminder Preview",
@@ -296,6 +304,7 @@ class AiBrainOrchestrator(
 
         return when (intent.category) {
             IntentCategory.CREATE_PLAN, IntentCategory.REFINE_PLAN -> {
+                onToolCall(if (activePlan != null) "refine_plan" else "build_plan", AiSentiment.FOCUSED)
                 handlePlanWorkflow(
                     query = query,
                     intent = intent,
@@ -307,9 +316,10 @@ class AiBrainOrchestrator(
                     activePlan = activePlan,
                     startTime = startTime,
                     onStageChange = onStageChange,
-                )
+                ).also { onToolCall("verify_listing_ids", AiSentiment.POSITIVE) }
             }
             IntentCategory.RESEARCH_SUMMARY -> {
+                onToolCall("research_synthesis", AiSentiment.CURIOUS)
                 handleResearchWorkflow(
                     query = query,
                     intent = intent,
@@ -320,9 +330,15 @@ class AiBrainOrchestrator(
                     catalogueText = catalogueText,
                     startTime = startTime,
                     onStageChange = onStageChange,
-                )
+                ).also { onToolCall("verify_listing_ids", AiSentiment.POSITIVE) }
             }
             else -> {
+                val sentimentHint = if ("deal" in query.lowercase() || "offer" in query.lowercase() || "happy" in query.lowercase()) {
+                    AiSentiment.POSITIVE
+                } else {
+                    AiSentiment.CURIOUS
+                }
+                onToolCall("search_catalogue", sentimentHint)
                 handleDiscoveryWorkflow(
                     query = query,
                     intent = intent,
@@ -337,7 +353,7 @@ class AiBrainOrchestrator(
                     startTime = startTime,
                     onStageChange = onStageChange,
                     onPreliminaryResponse = onPreliminaryResponse,
-                )
+                ).also { onToolCall("verify_listing_ids", AiSentiment.POSITIVE) }
             }
         }
     }
@@ -595,14 +611,17 @@ class AiBrainOrchestrator(
             throw IllegalStateException("Gemini did not return valid stops for this plan.")
         }
 
-        val plan = ConciergePlan(
-            id = activePlan?.id ?: "plan_${System.currentTimeMillis()}",
-            title = title,
-            subtitle = subtitle,
-            categoryLabel = categoryLabel,
-            stops = stops,
-            isSaved = false,
-            isDemoAiGenerated = false,
+        val plan = WalkingRoutePlanner.recomputeSchedule(
+            ConciergePlan(
+                id = activePlan?.id ?: "plan_${System.currentTimeMillis()}",
+                title = title,
+                subtitle = subtitle,
+                categoryLabel = categoryLabel,
+                stops = stops,
+                isSaved = false,
+                isDemoAiGenerated = false,
+                pace = activePlan?.pace ?: com.example.data.model.WalkingPace.STANDARD,
+            ),
         )
 
         val provenance = KnowledgeDiscoveryEngine.defaultProvenance(true, gw.modelLabel)

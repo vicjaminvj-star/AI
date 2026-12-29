@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.data.model.ThemeMode
 import com.example.data.model.UserPreferences
@@ -26,11 +27,13 @@ class PreferencesRepository(private val context: Context) {
         val REDUCED_MOTION = booleanPreferencesKey("reduced_motion")
         val PROACTIVE_SUGGESTIONS = booleanPreferencesKey("proactive_suggestions_enabled")
         val NEIGHBOURHOOD = stringPreferencesKey("neighbourhood_label")
+        val RSVPED_EVENT_IDS = stringSetPreferencesKey("rsvped_community_event_ids")
+        val CLAIMED_DEAL_IDS = stringSetPreferencesKey("claimed_coupon_deal_ids")
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.conciergePrefsDataStore.data.map { prefs ->
-        val themeStr = prefs[Keys.THEME_MODE] ?: ThemeMode.LIGHT.name
-        val theme = runCatching { ThemeMode.valueOf(themeStr) }.getOrDefault(ThemeMode.LIGHT)
+        val themeStr = prefs[Keys.THEME_MODE] ?: ThemeMode.DARK.name
+        val theme = runCatching { ThemeMode.valueOf(themeStr) }.getOrDefault(ThemeMode.DARK)
         UserPreferences(
             themeMode = theme,
             maxDistanceKm = prefs[Keys.MAX_DISTANCE] ?: 2.5f,
@@ -40,6 +43,14 @@ class PreferencesRepository(private val context: Context) {
             proactiveSuggestionsEnabled = prefs[Keys.PROACTIVE_SUGGESTIONS] ?: true,
             neighbourhoodLabel = prefs[Keys.NEIGHBOURHOOD] ?: "Central District (Demo)",
         )
+    }
+
+    val rsvpedEventIdsFlow: Flow<Set<String>> = context.conciergePrefsDataStore.data.map { prefs ->
+        prefs[Keys.RSVPED_EVENT_IDS] ?: emptySet()
+    }
+
+    val claimedDealIdsFlow: Flow<Set<String>> = context.conciergePrefsDataStore.data.map { prefs ->
+        prefs[Keys.CLAIMED_DEAL_IDS] ?: emptySet()
     }
 
     suspend fun setThemeMode(mode: ThemeMode) {
@@ -68,5 +79,19 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setNeighbourhood(label: String) {
         context.conciergePrefsDataStore.edit { it[Keys.NEIGHBOURHOOD] = label }
+    }
+
+    suspend fun setEventRsvped(eventId: String, rsvped: Boolean) {
+        context.conciergePrefsDataStore.edit { prefs ->
+            val current = prefs[Keys.RSVPED_EVENT_IDS] ?: emptySet()
+            prefs[Keys.RSVPED_EVENT_IDS] = if (rsvped) current + eventId else current - eventId
+        }
+    }
+
+    suspend fun setDealClaimed(dealId: String, claimed: Boolean) {
+        context.conciergePrefsDataStore.edit { prefs ->
+            val current = prefs[Keys.CLAIMED_DEAL_IDS] ?: emptySet()
+            prefs[Keys.CLAIMED_DEAL_IDS] = if (claimed) current + dealId else current - dealId
+        }
     }
 }

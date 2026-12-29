@@ -63,6 +63,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.brain.models.AiSentiment
 import com.example.brain.models.ApprovalRequest
 import com.example.brain.models.BrainLifecycleStage
 import com.example.brain.models.BrainTurnResponse
@@ -101,6 +102,8 @@ fun WorkspaceScreen(
     onOpenBrain: () -> Unit,
     onToggleDarkMode: () -> Unit,
     recentQueries: List<String> = emptyList(),
+    activeToolName: String? = null,
+    aiSentiment: AiSentiment = AiSentiment.CALM,
     modifier: Modifier = Modifier,
 ) {
     BackHandler(onBack = onBack)
@@ -197,6 +200,8 @@ fun WorkspaceScreen(
                             OrganicAiSculpture(
                                 state = sculptureState,
                                 reducedMotion = reducedMotion,
+                                activeToolName = activeToolName,
+                                sentiment = aiSentiment,
                                 modifier = Modifier.size(164.dp),
                             )
                             Spacer(modifier = Modifier.height(14.dp))
@@ -230,6 +235,8 @@ fun WorkspaceScreen(
                             OrganicAiSculpture(
                                 state = if (inputText.isNotBlank()) SculptureState.LISTENING else SculptureState.IDLE,
                                 reducedMotion = reducedMotion,
+                                activeToolName = activeToolName,
+                                sentiment = aiSentiment,
                                 modifier = Modifier.size(156.dp),
                             )
                             Spacer(modifier = Modifier.height(10.dp))

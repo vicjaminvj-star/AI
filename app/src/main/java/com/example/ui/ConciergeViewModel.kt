@@ -7,10 +7,12 @@ import androidx.lifecycle.viewModelScope
 import com.example.brain.AiBrainOrchestrator
 import com.example.brain.engines.ContextIntelligenceEngine
 import com.example.brain.engines.ProactiveIntelligenceEngine
+import com.example.brain.engines.WalkingRoutePlanner
 import com.example.brain.models.ActivityLogRecord
 import com.example.brain.models.AuthorizedReminder
 import com.example.brain.models.AdaptiveBlock
 import com.example.brain.models.AgentId
+import com.example.brain.models.AiSentiment
 import com.example.brain.models.ApprovalRequest
 import com.example.brain.models.BrainLifecycleStage
 import com.example.brain.models.BrainTurnResponse
@@ -35,7 +37,23 @@ import com.example.data.model.NeighbourhoodPlace
 import com.example.data.model.PlanStop
 import com.example.data.model.ThemeMode
 import com.example.data.model.UserPreferences
+import com.example.data.model.WalkingPace
+import com.example.data.repository.CommunityEventItem
+import com.example.data.repository.CommunityEventsCatalogue
 import com.example.data.repository.DemoCatalogue
+import com.example.data.repository.LiveDealItem
+import com.example.data.repository.LiveDealsCatalogue
+import com.example.haggler.AlertTargetType
+import com.example.haggler.GroupPlan
+import com.example.haggler.HagglerMarketplaceState
+import com.example.haggler.HagglerMarketplaceStore
+import com.example.haggler.MarketplaceNorthStarMetrics
+import com.example.haggler.MerchantAnalytics
+import com.example.haggler.MerchantNegotiationPolicy
+import com.example.haggler.OfferStatus
+import com.example.haggler.ParsedDealIntent
+import com.example.haggler.RedemptionVerificationResult
+import com.example.haggler.UserRole
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -61,6 +79,10 @@ data class PlatformUiState(
     val isThinking: Boolean = false,
     val lifecycleStage: BrainLifecycleStage = BrainLifecycleStage.IDLE,
     val sculptureState: SculptureState = SculptureState.IDLE,
+    val activeToolName: String? = null,
+    val aiSentiment: AiSentiment = AiSentiment.CALM,
+    val liveDeals: List<LiveDealItem> = LiveDealsCatalogue.buildCurrentDeals(),
+    val redeemedVouchers: Map<String, String> = emptyMap(),
     val activeTurn: BrainTurnResponse? = null,
     val activePlan: ConciergePlan? = null,
     val pendingApprovals: Map<String, ApprovalRequest> = emptyMap(),
@@ -82,11 +104,16 @@ class ConciergeViewModel(
     private val dao = AppDatabase.getInstance(application).conciergeDao()
     private val preferencesRepo = PreferencesRepository(application)
     private val brain = AiBrainOrchestrator()
+    private val marketplaceStore = HagglerMarketplaceStore()
 
     private var activeWorkflowJob: Job? = null
 
     private val _uiState = MutableStateFlow(PlatformUiState())
     val uiState: StateFlow<PlatformUiState> = _uiState.asStateFlow()
+
+    val marketplaceState: StateFlow<HagglerMarketplaceState> = marketplaceStore.state
+    private val _lastVoucherVerification = MutableStateFlow<RedemptionVerificationResult?>(null)
+    val lastVoucherVerification: StateFlow<RedemptionVerificationResult?> = _lastVoucherVerification.asStateFlow()
 
     val gatewayMetrics: StateFlow<ModelGatewayMetrics> = brain.gatewayMetrics
 
@@ -103,6 +130,18 @@ class ConciergeViewModel(
             started = SharingStarted.WhileSubscribed(5_000L),
             initialValue = emptySet(),
         )
+
+    val rsvpedEventIds: StateFlow<Set<String>> = preferencesRepo.rsvpedEventIdsFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = emptySet(),
+    )
+
+    val claimedDealIds: StateFlow<Set<String>> = preferencesRepo.claimedDealIdsFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = emptySet(),
+    )
 
     val savedPlans: StateFlow<List<SavedPlanEntity>> = dao.observeSavedPlans()
         .stateIn(
@@ -135,6 +174,21 @@ class ConciergeViewModel(
 
     init {
         seedInitialMemoriesIfEmpty()
+        observePersistedCouponClaims()
+    }
+
+    private fun observePersistedCouponClaims() {
+        viewModelScope.launch {
+            preferencesRepo.claimedDealIdsFlow.collect { ids ->
+                _uiState.update { state ->
+                    val restored = ids.mapNotNull { id ->
+                        val deal = state.liveDeals.find { it.id == id } ?: return@mapNotNull null
+                        id to LiveDealsCatalogue.generateVoucherCode(deal)
+                    }.toMap()
+                    state.copy(redeemedVouchers = restored)
+                }
+            }
+        }
     }
 
     private fun seedInitialMemoriesIfEmpty() {
@@ -268,14 +322,26 @@ class ConciergeViewModel(
                             if (state.isThinking) state.copy(activeTurn = previewTurn) else state
                         }
                     },
+                    onToolCall = { toolName, sentiment ->
+                        _uiState.update { state ->
+                            state.copy(activeToolName = toolName, aiSentiment = sentiment)
+                        }
+                    },
                 )
 
                 val newApprovals = result.proposedApprovals.associateBy { it.id }
+                val finalSentiment = if (result.response.agentsInvoked == listOf(AgentId.SECURITY_POLICY)) {
+                    AiSentiment.CAUTION
+                } else {
+                    AiSentiment.POSITIVE
+                }
                 _uiState.update { state ->
                     state.copy(
                         isThinking = false,
                         lifecycleStage = BrainLifecycleStage.IDLE,
                         sculptureState = SculptureState.COMPLETED,
+                        activeToolName = null,
+                        aiSentiment = finalSentiment,
                         activeTurn = result.response,
                         activePlan = result.generatedPlan ?: state.activePlan,
                         pendingApprovals = state.pendingApprovals + newApprovals,
@@ -307,6 +373,8 @@ class ConciergeViewModel(
                         isThinking = false,
                         lifecycleStage = BrainLifecycleStage.IDLE,
                         sculptureState = SculptureState.ERROR,
+                        activeToolName = null,
+                        aiSentiment = AiSentiment.CAUTION,
                         snackbarMessage = "Request timed out. Please try again.",
                     )
                 }
@@ -329,6 +397,8 @@ class ConciergeViewModel(
                         isThinking = false,
                         lifecycleStage = BrainLifecycleStage.IDLE,
                         sculptureState = SculptureState.IDLE,
+                        activeToolName = null,
+                        aiSentiment = AiSentiment.CALM,
                     )
                 }
                 throw e
@@ -352,6 +422,8 @@ class ConciergeViewModel(
                         isThinking = false,
                         lifecycleStage = BrainLifecycleStage.IDLE,
                         sculptureState = SculptureState.ERROR,
+                        activeToolName = null,
+                        aiSentiment = AiSentiment.CAUTION,
                         snackbarMessage = e.localizedMessage ?: "Couldn't complete AI request.",
                     )
                 }
@@ -367,8 +439,152 @@ class ConciergeViewModel(
                 isThinking = false,
                 lifecycleStage = BrainLifecycleStage.IDLE,
                 sculptureState = SculptureState.IDLE,
+                activeToolName = null,
+                aiSentiment = AiSentiment.CALM,
                 snackbarMessage = "Workflow cancelled",
             )
+        }
+    }
+
+    fun generatePersonalizedWalkingPlan(
+        pace: WalkingPace = WalkingPace.STANDARD,
+        targetMinutes: Int = 90,
+        includeCafeStops: Boolean = true,
+    ) {
+        val plan = WalkingRoutePlanner.buildPersonalizedWalkingPlan(
+            preferences = preferences.value,
+            memories = memories.value,
+            pace = pace,
+            targetMinutes = targetMinutes,
+            includeCafeStops = includeCafeStops,
+        )
+        _uiState.update {
+            it.copy(
+                activePlan = plan,
+                currentScreen = PlatformScreen.PLANS,
+                aiSentiment = AiSentiment.POSITIVE,
+                snackbarMessage = "Built ${plan.stops.size}-stop ${pace.label.lowercase()} walking route",
+            )
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            persistActivityLog(
+                ActivityLogRecord(
+                    id = UUID.randomUUID().toString(),
+                    title = "Walking route generated",
+                    detail = "${plan.title} · ${plan.totalDistanceLabel} · ${plan.totalWalkingMinutes}m walking",
+                    agentName = AgentId.PLANNING.displayName,
+                    toolId = "build_plan",
+                    state = ExecutionState.VERIFIED,
+                    evidence = "Live ETAs computed for ${pace.label} pace",
+                    modelUsed = "deterministic",
+                    durationMs = 4L,
+                ),
+            )
+        }
+    }
+
+    fun updateWalkingPace(pace: WalkingPace) {
+        _uiState.update { state ->
+            val current = state.activePlan ?: return@update state
+            state.copy(activePlan = WalkingRoutePlanner.recomputeSchedule(current, pace = pace))
+        }
+    }
+
+    fun redeemLiveDeal(deal: LiveDealItem) {
+        if (deal.id in _uiState.value.redeemedVouchers) {
+            val existing = _uiState.value.redeemedVouchers[deal.id]
+            _uiState.update { it.copy(snackbarMessage = "Coupon already claimed: $existing") }
+            return
+        }
+        val code = LiveDealsCatalogue.generateVoucherCode(deal)
+        _uiState.update {
+            it.copy(
+                redeemedVouchers = it.redeemedVouchers + (deal.id to code),
+                aiSentiment = AiSentiment.POSITIVE,
+                snackbarMessage = "Claimed sample coupon $code for ${deal.place.name}",
+            )
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            preferencesRepo.setDealClaimed(deal.id, claimed = true)
+            persistActivityLog(
+                ActivityLogRecord(
+                    id = UUID.randomUUID().toString(),
+                    title = "Coupon claimed (Sample)",
+                    detail = "${deal.headline} at ${deal.place.name} · Code $code",
+                    agentName = AgentId.EXECUTION.displayName,
+                    toolId = "redeem_sample_voucher",
+                    state = ExecutionState.COMPLETED,
+                    evidence = "Saved locally on device (DataStore)",
+                    modelUsed = "deterministic",
+                    durationMs = 1L,
+                ),
+            )
+        }
+    }
+
+    fun unclaimLiveDeal(deal: LiveDealItem) {
+        _uiState.update {
+            it.copy(
+                redeemedVouchers = it.redeemedVouchers - deal.id,
+                aiSentiment = AiSentiment.CALM,
+                snackbarMessage = "Released coupon for ${deal.place.name}",
+            )
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            preferencesRepo.setDealClaimed(deal.id, claimed = false)
+            persistActivityLog(
+                ActivityLogRecord(
+                    id = UUID.randomUUID().toString(),
+                    title = "Coupon released",
+                    detail = "${deal.headline} at ${deal.place.name}",
+                    agentName = AgentId.EXECUTION.displayName,
+                    toolId = "release_sample_voucher",
+                    state = ExecutionState.CANCELLED,
+                    evidence = "Removed from saved coupons",
+                    modelUsed = "deterministic",
+                    durationMs = 1L,
+                ),
+            )
+        }
+    }
+
+    fun notifyVoucherCopied(code: String) {
+        _uiState.update { it.copy(snackbarMessage = "Copied voucher code $code") }
+    }
+
+    fun toggleEventRsvp(event: CommunityEventItem) {
+        val currentlyGoing = event.id in rsvpedEventIds.value
+        val nextGoing = !currentlyGoing
+        val refCode = CommunityEventsCatalogue.rsvpReferenceCode(event)
+        viewModelScope.launch {
+            preferencesRepo.setEventRsvped(event.id, nextGoing)
+            persistActivityLog(
+                ActivityLogRecord(
+                    id = UUID.randomUUID().toString(),
+                    title = if (nextGoing) "Event RSVP confirmed (Sample)" else "Event RSVP cancelled",
+                    detail = if (nextGoing) {
+                        "${event.title} · ${event.dateTimeLabel} · Pass $refCode"
+                    } else {
+                        "${event.title} · Spot released"
+                    },
+                    agentName = AgentId.EXECUTION.displayName,
+                    toolId = "toggle_event_rsvp",
+                    state = ExecutionState.COMPLETED,
+                    evidence = if (nextGoing) "Saved locally on device (DataStore)" else "Removed from saved RSVPs",
+                    modelUsed = "deterministic",
+                    durationMs = 1L,
+                ),
+            )
+            _uiState.update {
+                it.copy(
+                    aiSentiment = if (nextGoing) AiSentiment.POSITIVE else AiSentiment.CALM,
+                    snackbarMessage = if (nextGoing) {
+                        "RSVP confirmed · $refCode for ${event.title}"
+                    } else {
+                        "RSVP cancelled for ${event.title}"
+                    },
+                )
+            }
         }
     }
 
@@ -623,7 +839,7 @@ class ConciergeViewModel(
             val list = plan.stops.toMutableList()
             val item = list.removeAt(index)
             list.add(index - 1, item)
-            state.copy(activePlan = plan.copy(stops = reIndexTips(list), isSaved = false))
+            state.copy(activePlan = WalkingRoutePlanner.recomputeSchedule(plan.copy(stops = list, isSaved = false)))
         }
     }
 
@@ -634,14 +850,15 @@ class ConciergeViewModel(
             val list = plan.stops.toMutableList()
             val item = list.removeAt(index)
             list.add(index + 1, item)
-            state.copy(activePlan = plan.copy(stops = reIndexTips(list), isSaved = false))
+            state.copy(activePlan = WalkingRoutePlanner.recomputeSchedule(plan.copy(stops = list, isSaved = false)))
         }
     }
 
     fun removeStop(stopId: String) {
         _uiState.update { state ->
             val plan = state.activePlan ?: return@update state
-            state.copy(activePlan = plan.copy(stops = reIndexTips(plan.stops.filterNot { it.stopId == stopId }), isSaved = false))
+            val remaining = plan.stops.filterNot { it.stopId == stopId }
+            state.copy(activePlan = WalkingRoutePlanner.recomputeSchedule(plan.copy(stops = remaining, isSaved = false)))
         }
     }
 
@@ -760,6 +977,187 @@ class ConciergeViewModel(
     fun setReducedMotion(enabled: Boolean) { viewModelScope.launch { preferencesRepo.setReducedMotion(enabled) } }
     fun setProactiveSuggestionsEnabled(enabled: Boolean) { viewModelScope.launch { preferencesRepo.setProactiveSuggestionsEnabled(enabled) } }
     fun consumeSnackbar() { _uiState.update { it.copy(snackbarMessage = null) } }
+
+    // ─── Haggler Negotiation Marketplace Actions (HAG-01 through HAG-07) ───
+
+    fun openDealsWithDraft(rawPrompt: String) {
+        val trimmed = rawPrompt.trim()
+        if (trimmed.isEmpty()) {
+            selectScreen(PlatformScreen.DEALS)
+            return
+        }
+        marketplaceStore.prepareDealDraft(trimmed, preferences.value.maxDistanceKm.toDouble())
+        _uiState.update {
+            it.copy(
+                currentScreen = PlatformScreen.DEALS,
+                queryInput = "",
+                snackbarMessage = "Review extracted deal details before sending.",
+            )
+        }
+    }
+
+    fun prepareDealDraft(rawPrompt: String) {
+        marketplaceStore.prepareDealDraft(rawPrompt, preferences.value.maxDistanceKm.toDouble())
+    }
+
+    fun clearDealDraft() {
+        marketplaceStore.clearDraft()
+    }
+
+    fun confirmAndBroadcastDeal(intent: ParsedDealIntent) {
+        val result = marketplaceStore.confirmAndBroadcastRequest(intent)
+        result.fold(
+            onSuccess = { req ->
+                val count = req.matchedMerchantIds.size
+                _uiState.update {
+                    it.copy(snackbarMessage = "Deal request sent to $count eligible nearby businesses.")
+                }
+            },
+            onFailure = { err ->
+                _uiState.update { it.copy(snackbarMessage = err.message ?: "Could not broadcast request.") }
+            },
+        )
+    }
+
+    fun submitShopperCounterOffer(offerId: String, priceInr: Int, note: String) {
+        marketplaceStore.submitShopperCounterOffer(offerId, priceInr, note).fold(
+            onSuccess = { reply ->
+                _uiState.update { it.copy(snackbarMessage = "Counteroffer v${reply.version} sent (${reply.status.label}).") }
+            },
+            onFailure = { err ->
+                _uiState.update { it.copy(snackbarMessage = err.message ?: "Counteroffer failed.") }
+            },
+        )
+    }
+
+    fun acceptMerchantOffer(offerId: String) {
+        marketplaceStore.acceptOfferIdempotent(offerId).fold(
+            onSuccess = { voucher ->
+                _uiState.update {
+                    it.copy(snackbarMessage = "Signed QR voucher ${voucher.displayCode} ready to redeem.")
+                }
+            },
+            onFailure = { err ->
+                _uiState.update { it.copy(snackbarMessage = err.message ?: "Could not accept offer.") }
+            },
+        )
+    }
+
+    fun cancelDealRequest(requestId: String) {
+        marketplaceStore.cancelRequest(requestId)
+        _uiState.update { it.copy(snackbarMessage = "Deal request cancelled.") }
+    }
+
+    fun selectActiveMerchant(merchantId: String) {
+        marketplaceStore.setActiveMerchant(merchantId)
+        _lastVoucherVerification.value = null
+    }
+
+    fun submitMerchantResponse(
+        requestId: String,
+        status: OfferStatus,
+        priceInr: Int,
+        inclusions: String,
+        conditions: String,
+    ) {
+        val merchantId = marketplaceStore.state.value.activeMerchantId
+        marketplaceStore.submitMerchantResponse(requestId, merchantId, status, priceInr, inclusions, conditions).fold(
+            onSuccess = { offer ->
+                _uiState.update { it.copy(snackbarMessage = "Sent ${offer.status.label} (v${offer.version}).") }
+            },
+            onFailure = { err ->
+                _uiState.update { it.copy(snackbarMessage = err.message ?: "Could not send response.") }
+            },
+        )
+    }
+
+    fun verifyMerchantQrVoucher(codeOrPayload: String) {
+        val merchantId = marketplaceStore.state.value.activeMerchantId
+        val result = marketplaceStore.verifyAndRedeemVoucher(codeOrPayload, merchantId)
+        _lastVoucherVerification.value = result
+        _uiState.update {
+            it.copy(
+                snackbarMessage = when (result) {
+                    is RedemptionVerificationResult.Success -> "Verified visit recorded (${result.voucher.displayCode})."
+                    is RedemptionVerificationResult.Failure -> result.reason
+                },
+            )
+        }
+    }
+
+    fun confirmMerchantPurchase(voucherId: String, amountInr: Int) {
+        val merchantId = marketplaceStore.state.value.activeMerchantId
+        marketplaceStore.confirmVoucherPurchase(voucherId, amountInr, merchantId).fold(
+            onSuccess = {
+                _uiState.update { it.copy(snackbarMessage = "Purchase ₹$amountInr confirmed separately.") }
+            },
+            onFailure = { err ->
+                _uiState.update { it.copy(snackbarMessage = err.message ?: "Could not confirm purchase.") }
+            },
+        )
+    }
+
+    fun currentMerchantPolicy(): MerchantNegotiationPolicy? =
+        marketplaceStore.getConfidentialPolicyForMerchant(marketplaceStore.state.value.activeMerchantId)
+
+    fun currentMerchantAnalytics(): MerchantAnalytics =
+        marketplaceStore.computeMerchantAnalytics(marketplaceStore.state.value.activeMerchantId)
+
+    fun currentNorthStarMetrics(): MarketplaceNorthStarMetrics =
+        marketplaceStore.computeNorthStarMetrics()
+
+    fun updateMerchantPolicy(policy: MerchantNegotiationPolicy) {
+        marketplaceStore.updateMerchantPolicy(policy)
+        _uiState.update { it.copy(snackbarMessage = "Merchant rules saved (minimum floor stays private).") }
+    }
+
+    fun toggleAlertSubscription(alertId: String) = marketplaceStore.toggleAlertEnabled(alertId)
+    fun addAlertSubscription(type: AlertTargetType, label: String) = marketplaceStore.addAlertSubscription(type, label)
+    fun unsubscribeAlert(alertId: String) = marketplaceStore.unsubscribeAlert(alertId)
+
+    fun castGroupVote(groupPlanId: String, memberName: String, optionId: String) =
+        marketplaceStore.castGroupVote(groupPlanId, memberName, optionId)
+
+    fun approveGroupPlanOption(groupPlanId: String, optionId: String) {
+        marketplaceStore.approveGroupPlanOption(groupPlanId, optionId)
+        _uiState.update { it.copy(snackbarMessage = "Organiser approved option for group request.") }
+    }
+
+    fun launchDealFromGroupPlan(groupPlan: GroupPlan) {
+        val chosen = groupPlan.options.find { it.id == groupPlan.organiserApprovedOptionId }
+            ?: groupPlan.winningOption()
+        val prompt = "${chosen?.summary ?: "Group café package"} for ${groupPlan.groupSize} under ₹${groupPlan.sharedBudgetInr} ${groupPlan.timeWindow}"
+        marketplaceStore.prepareDealDraft(prompt, preferences.value.maxDistanceKm.toDouble())
+        _uiState.update { it.copy(snackbarMessage = "Group request ready for final confirmation.") }
+    }
+
+    fun submitVerifiedReview(voucherId: String, rating: Int, comment: String) {
+        marketplaceStore.submitVerifiedReview(voucherId, rating, comment).fold(
+            onSuccess = { _uiState.update { it.copy(snackbarMessage = "Verified redemption review published.") } },
+            onFailure = { err -> _uiState.update { it.copy(snackbarMessage = err.message ?: "Review blocked.") } },
+        )
+    }
+
+    fun replyToMerchantReview(reviewId: String, reply: String) {
+        marketplaceStore.replyToReview(reviewId, marketplaceStore.state.value.activeMerchantId, reply)
+        _uiState.update { it.copy(snackbarMessage = "Reply posted.") }
+    }
+
+    fun flagReview(reviewId: String) = marketplaceStore.flagReview(reviewId)
+
+    fun switchRole(role: UserRole) {
+        marketplaceStore.setActiveRole(role)
+        val screen = when (role) {
+            UserRole.SHOPPER -> PlatformScreen.DEALS
+            UserRole.MERCHANT -> PlatformScreen.MERCHANT
+            UserRole.ADMIN -> PlatformScreen.ACTIVITY
+        }
+        selectScreen(screen)
+    }
+
+    fun notifyCopied(message: String) {
+        _uiState.update { it.copy(snackbarMessage = message) }
+    }
 
     private suspend fun persistConversation(turn: BrainTurnResponse) {
         val ids = turn.blocks.filterIsInstance<AdaptiveBlock.RecommendationCardsBlock>()

@@ -17,7 +17,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -28,8 +28,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -39,7 +37,8 @@ import com.example.R
 import com.example.ui.theme.HagglerTheme
 
 /**
- * Floating pill-shaped AI prompt input with sparkle indicator and circular purple submit button.
+ * Refined floating prompt bar using clean obsidian ink contrast, crisp stone hairline,
+ * and zero generic AI sparkle iconography.
  */
 @Composable
 fun FloatingAiInput(
@@ -53,22 +52,14 @@ fun FloatingAiInput(
     submitTestTag: String = "ai_submit_button",
 ) {
     val colors = HagglerTheme.colors
-    val shape = RoundedCornerShape(32.dp)
-
-    val borderBrush = Brush.horizontalGradient(
-        colors = listOf(
-            colors.glassPillBorder,
-            colors.ambientGlowBlue.copy(alpha = if (colors.isDark) 0.45f else 0.95f),
-            colors.glassPillBorder,
-        ),
-    )
+    val shape = RoundedCornerShape(28.dp)
 
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = shape,
-        color = colors.glassPillBackground,
-        shadowElevation = if (colors.isDark) 8.dp else 6.dp,
-        border = BorderStroke(1.dp, borderBrush),
+        color = colors.cardBackground,
+        shadowElevation = if (colors.isDark) 0.dp else 2.dp,
+        border = BorderStroke(0.9.dp, colors.cardAccentBorder),
     ) {
         Row(
             modifier = Modifier
@@ -77,10 +68,10 @@ fun FloatingAiInput(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                imageVector = Icons.Rounded.AutoAwesome,
+                imageVector = Icons.Outlined.Search,
                 contentDescription = null,
-                tint = if (colors.isDark) Color(0xFFD9CCFF) else colors.aiPurple,
-                modifier = Modifier.size(22.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp),
             )
             Spacer(modifier = Modifier.width(12.dp))
 
@@ -88,8 +79,8 @@ fun FloatingAiInput(
                 if (value.isEmpty()) {
                     Text(
                         text = placeholder,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
                         maxLines = 1,
                     )
                 }
@@ -97,10 +88,10 @@ fun FloatingAiInput(
                     value = value,
                     onValueChange = onValueChange,
                     singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(
                         color = MaterialTheme.colorScheme.onSurface,
                     ),
-                    cursorBrush = SolidColor(colors.aiPurple),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.onBackground),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                     keyboardActions = KeyboardActions(
                         onSend = {
@@ -124,9 +115,9 @@ fun FloatingAiInput(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(38.dp)
                         .clip(CircleShape)
-                        .background(colors.aiPurple),
+                        .background(MaterialTheme.colorScheme.primary),
                     contentAlignment = Alignment.Center,
                 ) {
                     AnimatedContent(
@@ -135,16 +126,16 @@ fun FloatingAiInput(
                     ) { loading ->
                         if (loading) {
                             CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                color = Color.White,
-                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(16.dp),
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                strokeWidth = 1.8.dp,
                             )
                         } else {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
                                 contentDescription = stringResource(R.string.cd_submit_query),
-                                tint = Color.White,
-                                modifier = Modifier.size(20.dp),
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(18.dp),
                             )
                         }
                     }

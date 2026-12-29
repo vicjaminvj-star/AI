@@ -56,11 +56,17 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.brain.models.AiSentiment
 import com.example.brain.models.ContextSnapshot
 import com.example.brain.models.ProactiveSuggestion
 import com.example.brain.models.SculptureState
+import com.example.data.model.NeighbourhoodPlace
+import com.example.data.repository.CommunityEventItem
+import com.example.data.repository.LiveDealItem
+import com.example.ui.components.CommunityBulletinCard
 import com.example.ui.components.FloatingAiInput
 import com.example.ui.components.HomeBrandHeader
+import com.example.ui.components.LiveDealsTickerCard
 import com.example.ui.components.OrganicAiSculpture
 import com.example.ui.components.OrganicGlassCard
 import com.example.ui.components.OrganicIconMedallion
@@ -87,9 +93,24 @@ fun HomeScreen(
     isThinking: Boolean,
     reducedMotion: Boolean,
     memoryCount: Int,
+    activeToolName: String? = null,
+    aiSentiment: AiSentiment = AiSentiment.CALM,
+    liveDeals: List<LiveDealItem> = emptyList(),
+    redeemedVouchers: Map<String, String> = emptyMap(),
+    onRedeemDeal: (LiveDealItem) -> Unit = {},
+    onUnclaimDeal: (LiveDealItem) -> Unit = {},
+    onOpenPlaceDetail: (NeighbourhoodPlace) -> Unit = {},
+    onCopyVoucherCode: (String) -> Unit = {},
+    communityEvents: List<CommunityEventItem> = emptyList(),
+    rsvpedEventIds: Set<String> = emptySet(),
+    onToggleEventRsvp: (CommunityEventItem) -> Unit = {},
     proactiveSuggestions: List<ProactiveSuggestion> = emptyList(),
     onRunProactive: (ProactiveSuggestion) -> Unit = {},
     onDismissProactive: (String) -> Unit = {},
+    activeDealHeadline: String = "Coffee for four under ₹600 this evening.",
+    activeDealOfferCount: Int = 3,
+    activeDealBestPrice: String = "₹549",
+    onOpenDeals: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val colors = HagglerTheme.colors
@@ -133,99 +154,70 @@ fun HomeScreen(
                     val testTag: String,
                 )
 
+                val quickIconTint = MaterialTheme.colorScheme.onSurface
                 val quickActions = androidx.compose.runtime.remember(
                     contextSnapshot.timeOfDayLabel,
                     radiusLabel,
-                    colors.isDark,
+                    quickIconTint,
                 ) {
                     when (contextSnapshot.timeOfDayLabel) {
-                        "Morning" -> listOf(
+                        "Morning", "Afternoon", "Evening", "Night" -> listOf(
                             ContextualAction(
-                                label = "Quiet morning café nearby",
-                                prompt = "A good quiet café for focused morning work within $radiusLabel, with ongoing offers?",
+                                label = "Coffee for 4\nunder ₹600",
+                                prompt = "Coffee for four under ₹600 this evening.",
                                 icon = Icons.Outlined.LocalCafe,
-                                tint = if (colors.isDark) Color(0xFFE5DEFF) else Color(0xFFEA7A36),
+                                tint = quickIconTint,
                                 testTag = "quick_action_cafe",
                             ),
                             ContextualAction(
-                                label = "Best local deals today",
-                                prompt = "Compare the best shopping deals nearby today",
+                                label = "4 logon ke liye\nchai ₹300 tak",
+                                prompt = "4 logon ke liye chai ₹300 ke andar sham ko",
                                 icon = Icons.Outlined.ShoppingBag,
-                                tint = if (colors.isDark) Color(0xFFE5DEFF) else colors.aiPurple,
+                                tint = quickIconTint,
                                 testTag = "quick_action_deals",
                             ),
                             ContextualAction(
-                                label = "Plan my morning route",
-                                prompt = "Plan a calm morning café and boutique hop within $radiusLabel",
-                                icon = Icons.Outlined.LocationOn,
-                                tint = if (colors.isDark) Color(0xFFE5DEFF) else colors.aiPurple,
+                                label = "Artisan pastries\nunder ₹550",
+                                prompt = "Artisan pastries for 3 under ₹550",
+                                icon = Icons.Outlined.CalendarToday,
+                                tint = quickIconTint,
                                 testTag = "quick_action_trip",
                             ),
                             ContextualAction(
-                                label = "What’s open nearby",
-                                prompt = "What’s happening around me this morning?",
-                                icon = Icons.Outlined.CalendarToday,
-                                tint = if (colors.isDark) Color(0xFFF5D576) else colors.primaryBlue,
-                                testTag = "quick_action_events",
-                            ),
-                        )
-                        "Afternoon" -> listOf(
-                            ContextualAction(
-                                label = "Focus café with Wi-Fi",
-                                prompt = "A good quiet café for afternoon work within $radiusLabel, with ongoing offers?",
-                                icon = Icons.Outlined.LocalCafe,
-                                tint = if (colors.isDark) Color(0xFFE5DEFF) else Color(0xFFEA7A36),
-                                testTag = "quick_action_cafe",
-                            ),
-                            ContextualAction(
-                                label = "Compare shopping offers",
-                                prompt = "Compare the best shopping deals nearby today",
-                                icon = Icons.Outlined.ShoppingBag,
-                                tint = if (colors.isDark) Color(0xFFE5DEFF) else colors.aiPurple,
-                                testTag = "quick_action_deals",
-                            ),
-                            ContextualAction(
-                                label = "Plan an afternoon walk",
-                                prompt = "Plan an afternoon shopping trip to independent boutiques within $radiusLabel",
+                                label = "Quiet café hop\nwithin $radiusLabel",
+                                prompt = "Plan a calm café hop within $radiusLabel",
                                 icon = Icons.Outlined.LocationOn,
-                                tint = if (colors.isDark) Color(0xFFE5DEFF) else colors.aiPurple,
-                                testTag = "quick_action_trip",
-                            ),
-                            ContextualAction(
-                                label = "Happening this afternoon",
-                                prompt = "What’s happening around me today?",
-                                icon = Icons.Outlined.CalendarToday,
-                                tint = if (colors.isDark) Color(0xFFF5D576) else colors.primaryBlue,
+                                tint = quickIconTint,
                                 testTag = "quick_action_events",
                             ),
                         )
                         else -> listOf(
                             ContextualAction(
-                                label = "Calm evening café spots",
-                                prompt = "Find a calm café or unwind spot within $radiusLabel, with current offers",
+                                label = "Coffee for 4\nunder ₹600",
+                                prompt = "Coffee for four under ₹600 this evening.",
                                 icon = Icons.Outlined.LocalCafe,
-                                tint = if (colors.isDark) Color(0xFFE5DEFF) else Color(0xFFEA7A36),
+                                tint = quickIconTint,
                                 testTag = "quick_action_cafe",
                             ),
                             ContextualAction(
-                                label = "Top saved-value deals",
-                                prompt = "Compare the best shopping deals nearby today",
+                                label = "4 logon ke liye\nchai ₹300 tak",
+                                prompt = "4 logon ke liye chai ₹300 ke andar sham ko",
                                 icon = Icons.Outlined.ShoppingBag,
-                                tint = if (colors.isDark) Color(0xFFE5DEFF) else colors.aiPurple,
+                                tint = quickIconTint,
                                 testTag = "quick_action_deals",
                             ),
                             ContextualAction(
-                                label = "Plan tomorrow’s loop",
-                                prompt = "Plan a quiet café hop and boutique walk within $radiusLabel for tomorrow",
-                                icon = Icons.Outlined.LocationOn,
-                                tint = if (colors.isDark) Color(0xFFE5DEFF) else colors.aiPurple,
+                                label = "Artisan pastries\nunder ₹550",
+                                prompt = "Artisan pastries for 3 under ₹550",
+                                icon = Icons.Outlined.CalendarToday,
+                                tint = quickIconTint,
                                 testTag = "quick_action_trip",
                             ),
                             ContextualAction(
-                                label = "Evening local picks",
-                                prompt = "What’s happening around me tonight?",
-                                icon = Icons.Outlined.CalendarToday,
-                                tint = if (colors.isDark) Color(0xFFF5D576) else colors.primaryBlue,
+                                label = "Quiet café hop\nwithin $radiusLabel",
+                                prompt = "Plan a calm café hop within $radiusLabel",
+                                icon = Icons.Outlined.LocationOn,
+                                tint = quickIconTint,
                                 testTag = "quick_action_events",
                             ),
                         )
@@ -245,72 +237,70 @@ fun HomeScreen(
                         reducedMotion = reducedMotion,
                         modifier = Modifier.size(sculptureSize),
                         contentDesc = stringResource(R.string.cd_ai_sculpture),
+                        activeToolName = activeToolName,
+                        sentiment = aiSentiment,
                         onTap = {},
                     )
 
-                    // Subtle live status pill reflecting the real AI Brain state
-                    val stateDotColor = when (effectiveSculptureState) {
-                        SculptureState.COMPLETED -> colors.verifiedGreen
-                        SculptureState.ERROR -> Color(0xFFDC2626)
-                        SculptureState.EXECUTING, SculptureState.PLANNING -> colors.primaryBlue
-                        else -> colors.aiPurple
+                    // Quiet live status hairline instead of a generic pill badge
+                    val stateDotColor = when {
+                        effectiveSculptureState == SculptureState.ERROR || aiSentiment == AiSentiment.CAUTION -> Color(0xFFB45309)
+                        effectiveSculptureState == SculptureState.COMPLETED || aiSentiment == AiSentiment.POSITIVE -> colors.verifiedGreen
+                        activeToolName == "build_plan" || effectiveSculptureState == SculptureState.EXECUTING || effectiveSculptureState == SculptureState.PLANNING -> colors.aiPurple
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
                     }
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = colors.glassPillBackground,
-                        border = BorderStroke(0.8.dp, colors.cardBorder),
-                        modifier = Modifier.testTag("home_sculpture_state"),
+                    val statusText = if (activeToolName != null) {
+                        "$activeToolName · ${aiSentiment.label}"
+                    } else {
+                        "${effectiveSculptureState.label} · ${aiSentiment.label}"
+                    }
+                    Row(
+                        modifier = Modifier
+                            .padding(vertical = 4.dp)
+                            .testTag("home_sculpture_state"),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(stateDotColor),
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = effectiveSculptureState.label,
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(
-                            text = buildAnnotatedString {
-                                withStyle(SpanStyle(color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.Bold)) {
-                                    append(stringResource(R.string.home_heading_prefix))
-                                }
-                                withStyle(SpanStyle(color = if (colors.isDark) Color.White else colors.aiPurple, fontWeight = FontWeight.Bold)) {
-                                    append(stringResource(R.string.home_heading_brand))
-                                }
-                            },
-                            style = MaterialTheme.typography.displaySmall.copy(fontSize = 31.sp, letterSpacing = (-0.8).sp),
-                            textAlign = TextAlign.Center,
-                        )
-                        Icon(
-                            imageVector = Icons.Rounded.AutoAwesome,
-                            contentDescription = null,
-                            tint = if (colors.isDark) Color(0xFFD6C8FF) else colors.aiPurple,
+                        Box(
                             modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .offset(x = 22.dp, y = (-4).dp)
-                                .size(20.dp),
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(stateDotColor),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = statusText.uppercase(java.util.Locale.US),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Medium,
+                                letterSpacing = 1.0.sp,
+                                fontSize = 10.sp,
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    Text(
+                        text = buildAnnotatedString {
+                            withStyle(SpanStyle(color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.Normal)) {
+                                append(stringResource(R.string.home_heading_prefix))
+                            }
+                            withStyle(SpanStyle(color = colors.aiPurple, fontWeight = FontWeight.Medium)) {
+                                append(stringResource(R.string.home_heading_brand))
+                            }
+                        },
+                        style = MaterialTheme.typography.displaySmall.copy(
+                            fontSize = 37.sp,
+                            letterSpacing = (-0.9).sp,
+                        ),
+                        textAlign = TextAlign.Center,
+                    )
+
+                    Spacer(modifier = Modifier.height(5.dp))
 
                     Text(
                         text = "${contextSnapshot.greeting} · ${stringResource(R.string.home_subtitle)}",
-                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.5.sp),
+                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
                     )
@@ -318,32 +308,40 @@ fun HomeScreen(
                     Spacer(modifier = Modifier.height(3.dp))
 
                     Text(
-                        text = "${contextSnapshot.neighbourhoodLabel} · within $radiusLabel",
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                        text = "${contextSnapshot.neighbourhoodLabel.replace("(Demo)", "").trim()} · within $radiusLabel",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 11.sp,
+                            letterSpacing = 0.25.sp,
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
                         textAlign = TextAlign.Center,
                     )
 
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
 
-                    // Subtle quick-access chips for My AI Brain and Active Plan
+                    // Restrained utility links for Brain Memory and Active Plan
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Surface(
                             shape = RoundedCornerShape(50),
-                            color = colors.softLavender,
-                            border = BorderStroke(0.8.dp, colors.aiPurple.copy(alpha = 0.25f)),
+                            color = colors.cardBackground,
+                            border = BorderStroke(0.8.dp, colors.cardBorder),
                             modifier = Modifier.clickable(onClick = onOpenBrain),
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Icon(Icons.Outlined.Psychology, null, tint = colors.aiPurple, modifier = Modifier.size(14.dp))
-                                Spacer(modifier = Modifier.width(5.dp))
+                                Icon(
+                                    Icons.Outlined.Psychology,
+                                    null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "Brain · $memoryCount memories",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                    color = colors.aiPurple,
+                                    text = "Memory · $memoryCount saved",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                                    color = MaterialTheme.colorScheme.onSurface,
                                 )
                             }
                         }
@@ -351,20 +349,64 @@ fun HomeScreen(
                             Surface(
                                 shape = RoundedCornerShape(50),
                                 color = colors.cardBackground,
-                                border = BorderStroke(0.8.dp, colors.primaryBlue.copy(alpha = 0.3f)),
+                                border = BorderStroke(0.8.dp, colors.cardAccentBorder),
                                 modifier = Modifier.clickable(onClick = onOpenActivePlan),
                             ) {
                                 Text(
                                     text = "Resume plan",
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                    color = colors.primaryBlue,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
                                 )
                             }
                         }
                     }
 
                     Spacer(modifier = Modifier.height(18.dp))
+
+                    // Flagship Haggler Local Negotiation Preview Card
+                    OrganicGlassCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("home_haggler_spotlight"),
+                        accentBorder = colors.rewardsGold,
+                        onClick = onOpenDeals,
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            OrganicSectionHeader(
+                                title = "Your deal request",
+                                trailingCaption = "$activeDealOfferCount businesses responded",
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = activeDealHeadline,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = "Tap to compare, counter, or mint QR voucher · Sample demo",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Text(
+                                    text = activeDealBestPrice,
+                                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                    color = colors.verifiedGreen,
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
 
                     // 2x2 Context-Aware Intelligent Quick Actions
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -391,6 +433,34 @@ fun HomeScreen(
                                 modifier = Modifier.weight(1f),
                             )
                         }
+                    }
+
+                    if (liveDeals.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(16.dp))
+                        LiveDealsTickerCard(
+                            deals = liveDeals,
+                            redeemedVouchers = redeemedVouchers,
+                            reducedMotion = reducedMotion,
+                            onRedeemDeal = onRedeemDeal,
+                            onUnclaimDeal = onUnclaimDeal,
+                            onOpenPlace = onOpenPlaceDetail,
+                            onCopyCode = onCopyVoucherCode,
+                            neighbourhoodLabel = contextSnapshot.neighbourhoodLabel,
+                            maxDistanceKm = contextSnapshot.maxDistanceKm,
+                        )
+                    }
+
+                    if (communityEvents.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(16.dp))
+                        CommunityBulletinCard(
+                            events = communityEvents,
+                            neighbourhoodLabel = contextSnapshot.neighbourhoodLabel,
+                            maxDistanceKm = contextSnapshot.maxDistanceKm,
+                            rsvpedEventIds = rsvpedEventIds,
+                            reducedMotion = reducedMotion,
+                            onToggleRsvp = onToggleEventRsvp,
+                            onOpenPlace = onOpenPlaceDetail,
+                        )
                     }
 
                     if (proactiveSuggestions.isNotEmpty()) {
@@ -444,32 +514,32 @@ private fun QuickActionCard(
     val colors = HagglerTheme.colors
     OrganicGlassCard(
         modifier = modifier.testTag(testTag),
-        shape = RoundedCornerShape(22.dp),
-        accentBorder = if (colors.isDark) colors.cardBorder else colors.cardAccentBorder,
-        elevation = if (colors.isDark) 2.dp else 3.dp,
+        shape = RoundedCornerShape(18.dp),
+        accentBorder = colors.cardBorder,
+        elevation = 0.dp,
         onClick = onClick,
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 12.dp),
+                .padding(horizontal = 12.dp, vertical = 13.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             OrganicIconMedallion(
                 icon = icon,
                 tint = iconTint,
-                backgroundColor = iconTint.copy(alpha = if (colors.isDark) 0.16f else 0.11f),
-                containerSize = 38.dp,
-                iconSize = 20.dp,
-                cornerRadius = 13.dp,
+                backgroundColor = colors.iconCircle,
+                containerSize = 36.dp,
+                iconSize = 18.dp,
+                cornerRadius = 11.dp,
             )
             Spacer(modifier = Modifier.width(10.dp))
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelLarge.copy(
-                    fontSize = 12.8.sp,
-                    lineHeight = 16.5.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 12.5.sp,
+                    lineHeight = 16.sp,
+                    fontWeight = FontWeight.Medium,
                 ),
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 2,

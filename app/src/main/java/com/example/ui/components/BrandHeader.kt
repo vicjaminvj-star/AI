@@ -1,8 +1,6 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,10 +12,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Surface
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.PersonOutline
 import androidx.compose.material3.DropdownMenu
@@ -25,6 +21,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -33,10 +30,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -49,8 +44,8 @@ import com.example.R
 import com.example.ui.theme.HagglerTheme
 
 /**
- * Home header: crisp blue "haggler" wordmark with golden smile curve arrow on left
- * and circular profile/settings trigger on right.
+ * Editorial Home header: refined Newsreader serif "haggler" wordmark in obsidian ink
+ * with brushed champagne curve underline and hairline profile trigger.
  */
 @Composable
 fun HomeBrandHeader(
@@ -62,37 +57,36 @@ fun HomeBrandHeader(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 10.dp),
+            .padding(horizontal = 22.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(horizontalAlignment = Alignment.Start) {
             Text(
                 text = stringResource(R.string.brand_wordmark),
                 style = MaterialTheme.typography.headlineMedium.copy(
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.Medium,
                     fontSize = 26.sp,
-                    letterSpacing = (-0.9).sp,
+                    letterSpacing = (-0.6).sp,
                 ),
-                color = if (colors.isDark) Color.White else colors.primaryBlue,
+                color = MaterialTheme.colorScheme.onBackground,
             )
-            // Signature golden smile curve cached inside drawWithCache
             Spacer(
                 modifier = Modifier
-                    .width(48.dp)
-                    .height(8.dp)
+                    .width(44.dp)
+                    .height(6.dp)
                     .drawWithCache {
                         val path = Path().apply {
-                            moveTo(size.width * 0.08f, size.height * 0.15f)
+                            moveTo(0f, size.height * 0.25f)
                             quadraticTo(
-                                size.width * 0.50f, size.height * 1.15f,
-                                size.width * 0.90f, size.height * 0.28f,
+                                size.width * 0.48f, size.height * 1.15f,
+                                size.width * 0.94f, size.height * 0.30f,
                             )
                         }
-                        val curveStroke = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round)
-                        val tickStart = Offset(size.width * 0.78f, size.height * 0.15f)
-                        val tickEnd = Offset(size.width * 0.92f, size.height * 0.26f)
-                        val tickWidth = 2.2.dp.toPx()
+                        val curveStroke = Stroke(width = 1.9.dp.toPx(), cap = StrokeCap.Round)
+                        val tickStart = Offset(size.width * 0.82f, size.height * 0.16f)
+                        val tickEnd = Offset(size.width * 0.95f, size.height * 0.28f)
+                        val tickWidth = 1.6.dp.toPx()
                         onDrawBehind {
                             drawPath(path = path, color = colors.rewardsGold, style = curveStroke)
                             drawLine(
@@ -114,16 +108,16 @@ fun HomeBrandHeader(
             Surface(
                 shape = CircleShape,
                 color = colors.glassPillBackground,
-                shadowElevation = if (colors.isDark) 3.dp else 2.dp,
-                border = BorderStroke(1.dp, colors.cardBorder),
-                modifier = Modifier.size(40.dp),
+                shadowElevation = 0.dp,
+                border = BorderStroke(1.dp, glassBorderBrush(colors)),
+                modifier = Modifier.size(38.dp),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.Rounded.PersonOutline,
                         contentDescription = stringResource(R.string.cd_profile),
                         tint = MaterialTheme.colorScheme.onBackground,
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(19.dp),
                     )
                 }
             }
@@ -132,7 +126,7 @@ fun HomeBrandHeader(
 }
 
 /**
- * Minimal navigation header for Recommendations and Plan screens.
+ * Quiet editorial navigation header for secondary screens (no sparkle clichés).
  */
 @Composable
 fun ConciergeSubHeader(
@@ -144,13 +138,12 @@ fun ConciergeSubHeader(
     onOpenCompare: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
-    val colors = HagglerTheme.colors
     var menuExpanded by remember { mutableStateOf(false) }
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 6.dp),
+            .padding(horizontal = 8.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
@@ -162,27 +155,18 @@ fun ConciergeSubHeader(
                 imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                 contentDescription = stringResource(R.string.cd_back),
                 tint = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.size(24.dp),
+                modifier = Modifier.size(22.dp),
             )
         }
 
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                imageVector = Icons.Rounded.AutoAwesome,
-                contentDescription = null,
-                tint = colors.aiPurple,
-                modifier = Modifier.size(20.dp),
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                text = stringResource(R.string.app_name),
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = (-0.2).sp,
-                ),
-                color = MaterialTheme.colorScheme.onBackground,
-            )
-        }
+        Text(
+            text = stringResource(R.string.app_name),
+            style = MaterialTheme.typography.titleMedium.copy(
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = (-0.25).sp,
+            ),
+            color = MaterialTheme.colorScheme.onBackground,
+        )
 
         Box {
             IconButton(
@@ -193,7 +177,7 @@ fun ConciergeSubHeader(
                     imageVector = Icons.Rounded.MoreHoriz,
                     contentDescription = stringResource(R.string.cd_more_options),
                     tint = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.size(24.dp),
+                    modifier = Modifier.size(22.dp),
                 )
             }
             DropdownMenu(

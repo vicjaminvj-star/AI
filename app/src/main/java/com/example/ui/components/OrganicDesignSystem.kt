@@ -2,6 +2,7 @@ package com.example.ui.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,7 +13,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -33,11 +33,63 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ui.theme.HagglerSemanticColors
 import com.example.ui.theme.HagglerTheme
+import java.util.Locale
 
 /**
- * Shared edge-to-edge white-theme shell backdrop with cached soft lavender,
- * subtle blue, and warm peach atmospheric radial washes (Mind Space aesthetic).
+ * Diagonal luminous border brush evoking polished dark smoked glass catching studio light.
+ */
+fun glassBorderBrush(
+    colors: HagglerSemanticColors,
+    accent: Color? = null,
+): Brush {
+    if (accent != null && accent != colors.cardBorder) {
+        return Brush.linearGradient(
+            colors = listOf(
+                accent.copy(alpha = if (colors.isDark) 0.62f else 0.55f),
+                colors.glassBorderMid.copy(alpha = if (colors.isDark) 0.24f else 0.35f),
+                colors.glassBorderEnd.copy(alpha = if (colors.isDark) 0.34f else 0.40f),
+            ),
+            start = Offset(0f, 0f),
+            end = Offset(600f, 500f),
+        )
+    }
+    return Brush.linearGradient(
+        colors = listOf(
+            colors.glassBorderStart,
+            colors.glassBorderMid,
+            colors.glassBorderEnd,
+        ),
+        start = Offset(0f, 0f),
+        end = Offset(600f, 500f),
+    )
+}
+
+fun glassFillBrush(
+    colors: HagglerSemanticColors,
+    tinted: Boolean = false,
+): Brush {
+    return if (tinted) {
+        Brush.verticalGradient(
+            colors = listOf(
+                colors.softLavender.copy(alpha = if (colors.isDark) 0.78f else 0.75f),
+                colors.cardGradientBottom.copy(alpha = if (colors.isDark) 0.80f else 0.82f),
+            ),
+        )
+    } else {
+        Brush.verticalGradient(
+            colors = listOf(
+                colors.cardGradientTop,
+                colors.cardGradientBottom,
+            ),
+        )
+    }
+}
+
+/**
+ * Smoked-obsidian atmospheric canvas with deep sapphire, muted emerald-slate,
+ * and smoked-champagne refraction pools behind translucent glass cards.
  */
 @Composable
 fun SoftAmbientShell(
@@ -47,7 +99,7 @@ fun SoftAmbientShell(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val colors = HagglerTheme.colors
-    val alphaScale = glowStrength.coerceIn(0f, 1.25f)
+    val alphaScale = glowStrength.coerceIn(0f, 1.2f)
 
     Box(
         modifier = modifier
@@ -56,45 +108,44 @@ fun SoftAmbientShell(
                 val baseBrush = Brush.verticalGradient(
                     colors = listOf(
                         colors.ambientBaseTop,
-                        colors.ambientBaseTop,
                         colors.ambientBaseBottom,
                     ),
                 )
-                val lavenderGlow = Brush.radialGradient(
-                    colors = listOf(
-                        colors.ambientGlowLavender.copy(
-                            alpha = (if (colors.isDark) 0.28f else 0.62f) * alphaScale,
-                        ),
-                        Color.Transparent,
-                    ),
-                    center = Offset(size.width * 0.16f, size.height * 0.18f),
-                    radius = size.width * 0.90f,
-                )
-                val blueGlow = Brush.radialGradient(
+                val sapphirePool = Brush.radialGradient(
                     colors = listOf(
                         colors.ambientGlowBlue.copy(
-                            alpha = (if (colors.isDark) 0.22f else 0.52f) * alphaScale,
+                            alpha = (if (colors.isDark) 0.44f else 0.30f) * alphaScale,
                         ),
                         Color.Transparent,
                     ),
-                    center = Offset(size.width * 0.88f, size.height * 0.56f),
-                    radius = size.width * 0.80f,
+                    center = Offset(size.width * 0.14f, size.height * 0.10f),
+                    radius = size.width * 0.92f,
                 )
-                val peachGlow = Brush.radialGradient(
+                val champagnePool = Brush.radialGradient(
                     colors = listOf(
                         colors.ambientGlowPeach.copy(
-                            alpha = (if (colors.isDark) 0.16f else 0.48f) * alphaScale,
+                            alpha = (if (colors.isDark) 0.36f else 0.34f) * alphaScale,
                         ),
                         Color.Transparent,
                     ),
-                    center = Offset(size.width * 0.86f, size.height * 0.22f),
-                    radius = size.width * 0.72f,
+                    center = Offset(size.width * 0.92f, size.height * 0.36f),
+                    radius = size.width * 0.88f,
+                )
+                val emeraldPool = Brush.radialGradient(
+                    colors = listOf(
+                        colors.ambientGlowLavender.copy(
+                            alpha = (if (colors.isDark) 0.30f else 0.28f) * alphaScale,
+                        ),
+                        Color.Transparent,
+                    ),
+                    center = Offset(size.width * 0.45f, size.height * 0.86f),
+                    radius = size.width * 0.96f,
                 )
                 onDrawBehind {
                     drawRect(brush = baseBrush)
-                    drawRect(brush = lavenderGlow)
-                    drawRect(brush = peachGlow)
-                    drawRect(brush = blueGlow)
+                    drawRect(brush = sapphirePool)
+                    drawRect(brush = champagnePool)
+                    drawRect(brush = emeraldPool)
                 }
             },
     ) {
@@ -102,9 +153,9 @@ fun SoftAmbientShell(
             AmbientWaveBackdrop(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(175.dp)
+                    .height(148.dp)
                     .align(Alignment.BottomCenter),
-                topWaveAlpha = if (colors.isDark) 0.52f else 0.68f,
+                topWaveAlpha = if (colors.isDark) 0.28f else 0.42f,
             )
         }
         content()
@@ -112,13 +163,13 @@ fun SoftAmbientShell(
 }
 
 /**
- * Reusable rounded organic card with subtle white-to-lavender inner wash,
- * delicate border hairline, and restrained Material 3 elevation.
+ * Translucent glassmorphic surface with diagonal fill, glowing gradient border,
+ * soft ambient shadow, and crisp top-edge optical specular sheen.
  */
 @Composable
 fun OrganicGlassCard(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(24.dp),
+    shape: Shape = RoundedCornerShape(20.dp),
     tinted: Boolean = false,
     accentBorder: Color? = null,
     elevation: Dp? = null,
@@ -126,19 +177,12 @@ fun OrganicGlassCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = HagglerTheme.colors
-    val resolvedElevation = elevation ?: if (colors.isDark) 2.dp else 3.dp
-    val borderColor = accentBorder ?: if (tinted) colors.aiPurple.copy(alpha = 0.22f) else colors.cardBorder
-    val gradientColors = if (tinted) {
-        listOf(
-            colors.softLavender.copy(alpha = if (colors.isDark) 0.78f else 0.72f),
-            colors.cardGradientTop,
-        )
-    } else {
-        listOf(
-            colors.cardGradientTop,
-            colors.cardGradientBottom,
-        )
-    }
+    val resolvedElevation = elevation ?: if (colors.isDark) 6.dp else 2.dp
+    val borderBrush = glassBorderBrush(
+        colors = colors,
+        accent = if (accentBorder == colors.cardBorder) null else accentBorder,
+    )
+    val fillBrush = glassFillBrush(colors = colors, tinted = tinted)
 
     val clickableModifier = if (onClick != null) {
         modifier
@@ -154,39 +198,43 @@ fun OrganicGlassCard(
         color = Color.Transparent,
         tonalElevation = 0.dp,
         shadowElevation = resolvedElevation,
-        border = BorderStroke(1.dp, borderColor),
+        border = BorderStroke(1.dp, borderBrush),
     ) {
         Column(
-            modifier = Modifier.background(
-                brush = Brush.linearGradient(
-                    colors = gradientColors,
-                    start = Offset.Zero,
-                    end = Offset(0f, 360f),
-                ),
-            ),
+            modifier = Modifier
+                .background(fillBrush)
+                .drawWithCache {
+                    val sheen = Brush.verticalGradient(
+                        colors = listOf(colors.glassSheenTop, Color.Transparent),
+                        startY = 0f,
+                        endY = 2.dp.toPx(),
+                    )
+                    onDrawBehind {
+                        drawRect(brush = sheen)
+                    }
+                },
             content = content,
         )
     }
 }
 
-/**
- * Soft rounded squircle icon badge used inside organic cards and empty states.
- */
 @Composable
 fun OrganicIconMedallion(
     icon: ImageVector,
     tint: Color,
     backgroundColor: Color,
     modifier: Modifier = Modifier,
-    containerSize: Dp = 42.dp,
-    iconSize: Dp = 20.dp,
-    cornerRadius: Dp = 14.dp,
+    containerSize: Dp = 38.dp,
+    iconSize: Dp = 18.dp,
+    cornerRadius: Dp = 11.dp,
 ) {
+    val colors = HagglerTheme.colors
     Box(
         modifier = modifier
             .size(containerSize)
             .clip(RoundedCornerShape(cornerRadius))
-            .background(backgroundColor),
+            .background(backgroundColor)
+            .border(0.8.dp, glassBorderBrush(colors), RoundedCornerShape(cornerRadius)),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
@@ -198,9 +246,6 @@ fun OrganicIconMedallion(
     }
 }
 
-/**
- * Clean section header row with optional trailing micro-badge.
- */
 @Composable
 fun OrganicSectionHeader(
     title: String,
@@ -213,15 +258,19 @@ fun OrganicSectionHeader(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = title,
-            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-            color = MaterialTheme.colorScheme.onBackground,
+            text = title.uppercase(Locale.US),
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 1.0.sp,
+                fontSize = 10.5.sp,
+            ),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         if (!trailingCaption.isNullOrBlank()) {
             Text(
                 text = trailingCaption,
                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
             )
         }
     }

@@ -20,13 +20,13 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material.icons.outlined.Route
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.Route
@@ -39,7 +39,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -58,15 +57,15 @@ private data class NavTab(
 
 private val primaryTabs = listOf(
     NavTab(PlatformScreen.HOME, "Home", Icons.Rounded.Home, Icons.Outlined.Home),
-    NavTab(PlatformScreen.WORKSPACE, "Space", Icons.Rounded.AutoAwesome, Icons.Outlined.AutoAwesome),
+    NavTab(PlatformScreen.DEALS, "Offers", Icons.Rounded.Forum, Icons.Outlined.Forum),
+    NavTab(PlatformScreen.MERCHANT, "Merchant", Icons.Rounded.Route, Icons.Outlined.Route),
     NavTab(PlatformScreen.DISCOVER, "Discover", Icons.Rounded.Explore, Icons.Outlined.Explore),
-    NavTab(PlatformScreen.PLANS, "Plans", Icons.Rounded.Route, Icons.Outlined.Route),
-    NavTab(PlatformScreen.ACTIVITY, "Mission", Icons.Rounded.Insights, Icons.Outlined.Insights),
+    NavTab(PlatformScreen.ACTIVITY, "Admin", Icons.Rounded.Insights, Icons.Outlined.Insights),
 )
 
 /**
- * Lightweight, frosted floating pill navigation bar with crisp Column icon+label layout,
- * 48dp minimum touch targets, and navigationBarsPadding.
+ * Translucent glassmorphic floating navigation bar with glowing gradient border
+ * and 48dp minimum touch targets.
  */
 @Composable
 fun PlatformFloatingNavBar(
@@ -76,35 +75,29 @@ fun PlatformFloatingNavBar(
     modifier: Modifier = Modifier,
 ) {
     val colors = HagglerTheme.colors
-    val shape = RoundedCornerShape(32.dp)
+    val shape = RoundedCornerShape(28.dp)
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = 18.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
-        val pillBorderBrush = Brush.horizontalGradient(
-            colors = listOf(
-                colors.glassPillBorder,
-                colors.ambientGlowBlue.copy(alpha = if (colors.isDark) 0.48f else 0.92f),
-                colors.glassPillBorder,
-            ),
-        )
         Surface(
             modifier = Modifier
-                .widthIn(max = 460.dp)
+                .widthIn(max = 440.dp)
                 .fillMaxWidth(),
             shape = shape,
-            color = colors.glassPillBackground,
+            color = Color.Transparent,
             tonalElevation = 0.dp,
-            shadowElevation = if (colors.isDark) 8.dp else 6.dp,
-            border = BorderStroke(1.dp, pillBorderBrush),
+            shadowElevation = if (colors.isDark) 8.dp else 3.dp,
+            border = BorderStroke(1.dp, glassBorderBrush(colors)),
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .background(glassFillBrush(colors))
                     .padding(horizontal = 6.dp, vertical = 5.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically,
@@ -112,26 +105,26 @@ fun PlatformFloatingNavBar(
                 primaryTabs.forEach { tab ->
                     val selected = currentScreen == tab.screen
                     val showBadge = tab.screen == PlatformScreen.ACTIVITY && pendingApprovalsCount > 0
-                    val activeTint = if (tab.screen == PlatformScreen.WORKSPACE) colors.aiPurple else colors.primaryBlue
+                    val activeTint = MaterialTheme.colorScheme.onBackground
                     val pillColor by animateColorAsState(
-                        targetValue = when {
-                            selected && tab.screen == PlatformScreen.WORKSPACE -> colors.softLavender
-                            selected -> colors.primaryBlue.copy(alpha = if (colors.isDark) 0.28f else 0.11f)
-                            else -> Color.Transparent
+                        targetValue = if (selected) {
+                            MaterialTheme.colorScheme.onBackground.copy(alpha = if (colors.isDark) 0.12f else 0.065f)
+                        } else {
+                            Color.Transparent
                         },
-                        animationSpec = tween(200),
+                        animationSpec = tween(180),
                         label = "navPillBg",
                     )
                     val contentTint by animateColorAsState(
                         targetValue = if (selected) activeTint else MaterialTheme.colorScheme.onSurfaceVariant,
-                        animationSpec = tween(200),
+                        animationSpec = tween(180),
                         label = "navItemTint",
                     )
                     Column(
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 48.dp)
-                            .clip(RoundedCornerShape(24.dp))
+                            .clip(RoundedCornerShape(22.dp))
                             .background(pillColor)
                             .clickable { onSelectScreen(tab.screen) }
                             .padding(vertical = 6.dp)
@@ -144,15 +137,15 @@ fun PlatformFloatingNavBar(
                                 imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
                                 contentDescription = tab.label,
                                 tint = contentTint,
-                                modifier = Modifier.size(21.dp),
+                                modifier = Modifier.size(20.dp),
                             )
                             if (showBadge) {
                                 Box(
                                     modifier = Modifier
-                                        .size(8.dp)
+                                        .size(7.dp)
                                         .align(Alignment.TopEnd)
                                         .clip(CircleShape)
-                                        .background(colors.aiPurple),
+                                        .background(colors.rewardsGold),
                                 )
                             }
                         }
@@ -163,6 +156,7 @@ fun PlatformFloatingNavBar(
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.SemiBold,
+                                    letterSpacing = 0.1.sp,
                                 ),
                                 color = activeTint,
                                 maxLines = 1,

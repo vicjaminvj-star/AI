@@ -66,17 +66,29 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import com.example.R
+import com.example.brain.engines.WalkingRoutePlanner
 import com.example.data.model.ConciergePlan
 import com.example.data.model.NeighbourhoodPlace
 import com.example.data.model.PlanStop
+import com.example.data.model.WalkingPace
 import com.example.ui.components.AmbientWaveBackdrop
 import com.example.ui.components.ConciergeSubHeader
 import com.example.ui.components.DemoAiNoticeBanner
 import com.example.ui.components.FloatingAiInput
 import com.example.ui.components.OfferRewardPill
+import com.example.ui.components.OrganicGlassCard
 import com.example.ui.components.PlacePhoto
 import com.example.ui.theme.HagglerTheme
+import kotlinx.coroutines.delay
 
 @Composable
 fun PlanScreen(
@@ -96,10 +108,28 @@ fun PlanScreen(
     onOpenProfile: () -> Unit,
     onToggleDarkMode: () -> Unit,
     isThinking: Boolean,
+    onGenerateWalkingPlan: (WalkingPace, Int, Boolean) -> Unit = { _, _, _ -> },
+    onChangePace: (WalkingPace) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     BackHandler(onBack = onBack)
     val colors = HagglerTheme.colors
+    var selectedPace by remember(plan.pace) { mutableStateOf(plan.pace) }
+    var selectedMinutes by remember { mutableIntStateOf(90) }
+    var includeCafes by remember { mutableStateOf(true) }
+    var builderExpanded by remember { mutableStateOf(false) }
+
+    // Keep live ETA display ticking smoothly every 30 seconds
+    var etaRefreshTick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(30_000L)
+            etaRefreshTick += 1
+        }
+    }
+    val livePlan = remember(plan, selectedPace, etaRefreshTick) {
+        WalkingRoutePlanner.recomputeSchedule(plan, pace = selectedPace)
+    }
 
     val backgroundBrush = if (colors.isDark) {
         Brush.verticalGradient(
@@ -197,7 +227,124 @@ fun PlanScreen(
 
                 Spacer(modifier = Modifier.height(10.dp))
                 DemoAiNoticeBanner()
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // Personalised Walking Route Builder toggle & options card
+                OrganicGlassCard(
+                    shape = RoundedCornerShape(22.dp),
+                    tinted = true,
+                    accentBorder = colors.aiPurple.copy(alpha = 0.24f),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { builderExpanded = !builderExpanded }
+                                .padding(vertical = 2.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Personalised Walking Route",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = "${selectedPace.label} pace · ${livePlan.totalWalkingMinutes} min walking · Live ETAs",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.aiPurple,
+                                )
+                            }
+                            TextButton(
+                                onClick = { builderExpanded = !builderExpanded },
+                                modifier = Modifier.testTag("plan_builder_toggle"),
+                            ) {
+                                Text(if (builderExpanded) "Hide" else "Customize", color = colors.primaryBlue)
+                            }
+                        }
+                        AnimatedVisibility(visible = builderExpanded) {
+                            Column(modifier = Modifier.padding(top = 8.dp)) {
+                                Text("Pace", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    WalkingPace.entries.forEach { pace ->
+                                        val active = pace == selectedPace
+                                        Surface(
+                                            shape = RoundedCornerShape(50),
+                                            color = if (active) colors.primaryBlue else colors.cardBackground,
+                                            border = BorderStroke(0.8.dp, if (active) colors.primaryBlue else colors.cardBorder),
+                                            modifier = Modifier
+                                                .clickable {
+                                                    selectedPace = pace
+                                                    onChangePace(pace)
+                                                }
+                                                .testTag("pace_pill_${pace.name.lowercase()}"),
+                                        ) {
+                                            Text(
+                                                text = pace.label,
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                color = if (active) Color.White else MaterialTheme.colorScheme.onSurface,
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text("Target duration", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    listOf(60, 90, 120).forEach { mins ->
+                                        val active = mins == selectedMinutes
+                                        Surface(
+                                            shape = RoundedCornerShape(50),
+                                            color = if (active) colors.aiPurple else colors.cardBackground,
+                                            border = BorderStroke(0.8.dp, if (active) colors.aiPurple else colors.cardBorder),
+                                            modifier = Modifier.clickable { selectedMinutes = mins },
+                                        ) {
+                                            Text(
+                                                text = "${mins} min",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                color = if (active) Color.White else MaterialTheme.colorScheme.onSurface,
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text("Include café stops", style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium))
+                                    Switch(
+                                        checked = includeCafes,
+                                        onCheckedChange = { includeCafes = it },
+                                        colors = SwitchDefaults.colors(checkedTrackColor = colors.aiPurple),
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Button(
+                                    onClick = {
+                                        onGenerateWalkingPlan(selectedPace, selectedMinutes, includeCafes)
+                                        builderExpanded = false
+                                    },
+                                    shape = RoundedCornerShape(50),
+                                    colors = ButtonDefaults.buttonColors(containerColor = colors.primaryBlue, contentColor = MaterialTheme.colorScheme.onPrimary),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("generate_walking_route_button"),
+                                ) {
+                                    Text("Generate Personalised Walking Route")
+                                }
+                            }
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(14.dp))
 
                 // Route stops card with numbered vertical dashed connector
                 Surface(
@@ -235,11 +382,11 @@ fun PlanScreen(
                                 .fillMaxWidth()
                                 .padding(vertical = 8.dp),
                         ) {
-                            plan.stops.forEachIndexed { index, stop ->
-                                val isLast = index == plan.stops.lastIndex
+                            livePlan.stops.forEachIndexed { index, stop ->
+                                val isLast = index == livePlan.stops.lastIndex
                                 PlanStopRow(
                                     index = index,
-                                    totalStops = plan.stops.size,
+                                    totalStops = livePlan.stops.size,
                                     stop = stop,
                                     isLast = isLast,
                                     onToggleExpand = { onToggleExpandStop(stop.stopId) },
@@ -289,17 +436,17 @@ fun PlanScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Text(
-                            text = plan.totalDistanceLabel,
+                            text = livePlan.totalDistanceLabel,
                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
-                            text = "   |   Est. time: ",
+                            text = "  ·  ${livePlan.totalWalkingMinutes}m walk  |  ",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Text(
-                            text = plan.totalDurationLabel,
+                            text = livePlan.totalDurationLabel,
                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onSurface,
                         )
@@ -337,7 +484,7 @@ fun PlanScreen(
                     shape = RoundedCornerShape(50),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = colors.primaryBlue,
-                        contentColor = Color.White,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
                     ),
                     modifier = Modifier
                         .weight(1f)
@@ -479,11 +626,20 @@ private fun PlanStopRow(
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "${stop.place.distanceLabel}  ·  ${stop.stayLabel}",
+                    text = "${String.format(java.util.Locale.US, "%.1f km", stop.estimatedLegKm)} · ${stop.walkingLegMinutes}m walk · Stay ${stop.stayLabel}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                 )
+                stop.arrivalEtaLabel?.let { eta ->
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = "ETA $eta${stop.departureEtaLabel?.let { " – $it" }.orEmpty()}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = colors.verifiedGreen,
+                        maxLines = 1,
+                    )
+                }
                 Spacer(modifier = Modifier.height(6.dp))
                 OfferRewardPill(offer = stop.place.offer, compact = true)
             }

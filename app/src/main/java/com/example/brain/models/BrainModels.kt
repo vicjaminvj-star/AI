@@ -36,6 +36,18 @@ enum class SculptureState(val label: String) {
     ERROR("Needs attention"),
 }
 
+/**
+ * Sentiment signals used by the organic AI sculpture to smoothly morph
+ * silhouette ratios and shift translucent gradient hues.
+ */
+enum class AiSentiment(val label: String) {
+    CALM("Calm"),
+    POSITIVE("Positive"),
+    CURIOUS("Exploring"),
+    FOCUSED("Focused"),
+    CAUTION("Caution"),
+}
+
 enum class IntentCategory(val label: String) {
     DISCOVER_PLACES("Discover Places"),
     COMPARE_OPTIONS("Compare Options"),
@@ -280,10 +292,12 @@ data class AuthorizedReminder(
  */
 enum class PlatformScreen(val title: String) {
     HOME("Home"),
+    DEALS("Offers"),
+    MERCHANT("Merchant"),
     WORKSPACE("Workspace"),
     DISCOVER("Discover"),
     PLANS("My Plans"),
-    ACTIVITY("Mission Control"),
-    BRAIN("My Brain"),
+    ACTIVITY("Admin"),
+    BRAIN("Haggler Brain"),
     PERSONAL("Personal Space"),
 }

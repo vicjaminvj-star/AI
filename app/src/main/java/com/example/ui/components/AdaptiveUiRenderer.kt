@@ -415,7 +415,7 @@ private fun PlanPreviewCardBlock(
             Button(
                 onClick = onOpenPlan,
                 shape = RoundedCornerShape(50),
-                colors = ButtonDefaults.buttonColors(containerColor = colors.primaryBlue, contentColor = Color.White),
+                colors = ButtonDefaults.buttonColors(containerColor = colors.primaryBlue, contentColor = MaterialTheme.colorScheme.onPrimary),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text("Open & Edit Plan")
@@ -543,7 +543,7 @@ private fun ApprovalActionCard(
                         Button(
                             onClick = onApprove,
                             shape = RoundedCornerShape(50),
-                            colors = ButtonDefaults.buttonColors(containerColor = colors.primaryBlue, contentColor = Color.White),
+                            colors = ButtonDefaults.buttonColors(containerColor = colors.primaryBlue, contentColor = MaterialTheme.colorScheme.onPrimary),
                             modifier = Modifier.weight(1.2f),
                         ) {
                             Icon(Icons.Rounded.Check, null, modifier = Modifier.size(16.dp))
