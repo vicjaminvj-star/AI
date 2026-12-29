@@ -57,10 +57,10 @@ private data class NavTab(
 
 private val primaryTabs = listOf(
     NavTab(PlatformScreen.HOME, "Home", Icons.Rounded.Home, Icons.Outlined.Home),
-    NavTab(PlatformScreen.DEALS, "Offers", Icons.Rounded.Forum, Icons.Outlined.Forum),
-    NavTab(PlatformScreen.MERCHANT, "Merchant", Icons.Rounded.Route, Icons.Outlined.Route),
+    NavTab(PlatformScreen.WORKSPACE, "Space", Icons.Rounded.Forum, Icons.Outlined.Forum),
     NavTab(PlatformScreen.DISCOVER, "Discover", Icons.Rounded.Explore, Icons.Outlined.Explore),
-    NavTab(PlatformScreen.ACTIVITY, "Admin", Icons.Rounded.Insights, Icons.Outlined.Insights),
+    NavTab(PlatformScreen.PLANS, "Plans", Icons.Rounded.Route, Icons.Outlined.Route),
+    NavTab(PlatformScreen.ACTIVITY, "Mission", Icons.Rounded.Insights, Icons.Outlined.Insights),
 )
 
 /**

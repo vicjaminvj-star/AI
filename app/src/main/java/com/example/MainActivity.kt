@@ -54,15 +54,10 @@ import com.example.ui.components.OrganicGlassCard
 import com.example.ui.components.OrganicIconMedallion
 import com.example.ui.components.PlatformFloatingNavBar
 import com.example.ui.components.SoftAmbientShell
-import com.example.haggler.OfferSender
-import com.example.haggler.OfferStatus
-import com.example.haggler.UserRole
 import com.example.ui.screens.ActivityScreen
 import com.example.ui.screens.BrainScreen
-import com.example.ui.screens.DealsMarketplaceScreen
 import com.example.ui.screens.DiscoverScreen
 import com.example.ui.screens.HomeScreen
-import com.example.ui.screens.MerchantPortalScreen
 import com.example.ui.screens.PersonalSpaceScreen
 import com.example.ui.screens.PlanScreen
 import com.example.ui.screens.WorkspaceScreen
@@ -116,8 +111,6 @@ fun AskHagglerApp(
     val rsvpedEventIds by viewModel.rsvpedEventIds.collectAsStateWithLifecycle()
     val activityLogs by viewModel.activityLogs.collectAsStateWithLifecycle()
     val metrics by viewModel.gatewayMetrics.collectAsStateWithLifecycle()
-    val marketplaceState by viewModel.marketplaceState.collectAsStateWithLifecycle()
-    val lastVoucherVerification by viewModel.lastVoucherVerification.collectAsStateWithLifecycle()
 
     val isSystemDark = isSystemInDarkTheme()
     val useDarkTheme = when (preferences.themeMode) {
@@ -213,38 +206,16 @@ fun AskHagglerApp(
                                     }
                                 }
                             }
-                            val topRequest = marketplaceState.requests.firstOrNull()
-                            val topOffers = remember(topRequest, marketplaceState.offers) {
-                                if (topRequest == null) emptyList()
-                                else marketplaceState.offers.filter {
-                                    it.requestId == topRequest.id &&
-                                        it.sender == OfferSender.MERCHANT &&
-                                        it.status != OfferStatus.SUPERSEDED &&
-                                        it.status != OfferStatus.DECLINED
-                                }
-                            }
-                            val bestOfferPrice = topOffers.minOfOrNull { it.priceInr }
                             HomeScreen(
                                 queryInput = uiState.queryInput,
                                 onQueryInputChange = viewModel::onQueryInputChange,
                                 onSubmitQuery = {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    val q = uiState.queryInput.trim()
-                                    val looksLikeDeal = Regex("₹|rs\\.?|under|budget|ke andar|tak|रुपये|coffee for|chai", RegexOption.IGNORE_CASE).containsMatchIn(q)
-                                    if (looksLikeDeal) {
-                                        viewModel.openDealsWithDraft(q)
-                                    } else {
-                                        viewModel.submitQuery(openWorkspace = true)
-                                    }
+                                    viewModel.submitQuery(openWorkspace = true)
                                 },
                                 onQuickActionClick = { prompt ->
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    val looksLikeDeal = Regex("₹|rs\\.?|under|budget|ke andar|tak|रुपये", RegexOption.IGNORE_CASE).containsMatchIn(prompt)
-                                    if (looksLikeDeal) {
-                                        viewModel.openDealsWithDraft(prompt)
-                                    } else {
-                                        viewModel.submitQuery(rawText = prompt, openWorkspace = true)
-                                    }
+                                    viewModel.submitQuery(rawText = prompt, openWorkspace = true)
                                 },
                                 onOpenPersonalSpace = { viewModel.selectScreen(PlatformScreen.PERSONAL) },
                                 onOpenBrain = { viewModel.selectScreen(PlatformScreen.BRAIN) },
@@ -277,65 +248,6 @@ fun AskHagglerApp(
                                 proactiveSuggestions = homeProactive,
                                 onRunProactive = viewModel::runProactiveSuggestion,
                                 onDismissProactive = viewModel::dismissProactiveSuggestion,
-                                activeDealHeadline = topRequest?.originalText ?: "Coffee for four under ₹600 this evening.",
-                                activeDealOfferCount = topOffers.size,
-                                activeDealBestPrice = if (bestOfferPrice != null) "₹$bestOfferPrice" else "Ask",
-                                onOpenDeals = { viewModel.selectScreen(PlatformScreen.DEALS) },
-                            )
-                        }
-
-                        PlatformScreen.DEALS -> DealsMarketplaceScreen(
-                            state = marketplaceState,
-                            onPrepareDraft = viewModel::prepareDealDraft,
-                            onClearDraft = viewModel::clearDealDraft,
-                            onConfirmBroadcast = { intent ->
-                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                viewModel.confirmAndBroadcastDeal(intent)
-                            },
-                            onCounterOffer = { offerId, price, note ->
-                                viewModel.submitShopperCounterOffer(offerId, price, note)
-                            },
-                            onAcceptOffer = { offerId ->
-                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                viewModel.acceptMerchantOffer(offerId)
-                            },
-                            onCancelRequest = viewModel::cancelDealRequest,
-                            onSwitchToMerchant = { viewModel.switchRole(UserRole.MERCHANT) },
-                            onCopyText = { _, msg -> viewModel.notifyCopied(msg) },
-                            onToggleAlert = viewModel::toggleAlertSubscription,
-                            onAddAlert = viewModel::addAlertSubscription,
-                            onUnsubscribeAlert = viewModel::unsubscribeAlert,
-                            onVoteGroup = viewModel::castGroupVote,
-                            onApproveGroupOption = viewModel::approveGroupPlanOption,
-                            onLaunchGroupDealRequest = viewModel::launchDealFromGroupPlan,
-                            onSubmitVerifiedReview = viewModel::submitVerifiedReview,
-                            onVoiceHintClick = {
-                                viewModel.notifyCopied("Voice input ready: tap any EN / Hinglish / Hindi chip or type your request.")
-                            },
-                        )
-
-                        PlatformScreen.MERCHANT -> {
-                            val activePolicy = remember(marketplaceState.activeMerchantId, marketplaceState.auditEvents) {
-                                viewModel.currentMerchantPolicy()
-                            }
-                            val merchantAnalytics = remember(marketplaceState) {
-                                viewModel.currentMerchantAnalytics()
-                            }
-                            MerchantPortalScreen(
-                                state = marketplaceState,
-                                policy = activePolicy,
-                                analytics = merchantAnalytics,
-                                lastVerification = lastVoucherVerification,
-                                onSelectMerchant = viewModel::selectActiveMerchant,
-                                onRespondToRequest = viewModel::submitMerchantResponse,
-                                onVerifyVoucherCode = { code ->
-                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    viewModel.verifyMerchantQrVoucher(code)
-                                },
-                                onConfirmPurchase = viewModel::confirmMerchantPurchase,
-                                onUpdatePolicy = viewModel::updateMerchantPolicy,
-                                onReplyReview = viewModel::replyToMerchantReview,
-                                onSwitchToShopper = { viewModel.switchRole(UserRole.SHOPPER) },
                             )
                         }
 
@@ -479,29 +391,19 @@ fun AskHagglerApp(
                             }
                         }
 
-                        PlatformScreen.ACTIVITY -> {
-                            val northStar = remember(marketplaceState) {
-                                viewModel.currentNorthStarMetrics()
-                            }
-                            ActivityScreen(
-                                isRunning = uiState.isThinking,
-                                lifecycleStage = uiState.lifecycleStage,
-                                metrics = metrics,
-                                pendingApprovals = pendingApprovalsList,
-                                authorizedReminders = uiState.authorizedReminders,
-                                logs = activityLogs,
-                                onCancelRunning = viewModel::cancelActiveWorkflow,
-                                onApproveAction = viewModel::approveAction,
-                                onRejectAction = viewModel::rejectAction,
-                                onRemoveReminder = viewModel::removeAuthorizedReminder,
-                                onClearLogs = viewModel::clearActivityLogs,
-                                marketplaceMetrics = northStar,
-                                marketplaceAuditEvents = marketplaceState.auditEvents,
-                                verifiedReviews = marketplaceState.reviews,
-                                onFlagReview = viewModel::flagReview,
-                                onOpenBrain = { viewModel.selectScreen(PlatformScreen.BRAIN) },
-                            )
-                        }
+                        PlatformScreen.ACTIVITY -> ActivityScreen(
+                            isRunning = uiState.isThinking,
+                            lifecycleStage = uiState.lifecycleStage,
+                            metrics = metrics,
+                            pendingApprovals = pendingApprovalsList,
+                            authorizedReminders = uiState.authorizedReminders,
+                            logs = activityLogs,
+                            onCancelRunning = viewModel::cancelActiveWorkflow,
+                            onApproveAction = viewModel::approveAction,
+                            onRejectAction = viewModel::rejectAction,
+                            onRemoveReminder = viewModel::removeAuthorizedReminder,
+                            onClearLogs = viewModel::clearActivityLogs,
+                        )
 
                         PlatformScreen.BRAIN -> BrainScreen(
                             memories = memories,

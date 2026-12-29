@@ -107,10 +107,6 @@ fun HomeScreen(
     proactiveSuggestions: List<ProactiveSuggestion> = emptyList(),
     onRunProactive: (ProactiveSuggestion) -> Unit = {},
     onDismissProactive: (String) -> Unit = {},
-    activeDealHeadline: String = "Coffee for four under ₹600 this evening.",
-    activeDealOfferCount: Int = 3,
-    activeDealBestPrice: String = "₹549",
-    onOpenDeals: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val colors = HagglerTheme.colors
@@ -161,31 +157,61 @@ fun HomeScreen(
                     quickIconTint,
                 ) {
                     when (contextSnapshot.timeOfDayLabel) {
-                        "Morning", "Afternoon", "Evening", "Night" -> listOf(
+                        "Morning" -> listOf(
                             ContextualAction(
-                                label = "Coffee for 4\nunder ₹600",
-                                prompt = "Coffee for four under ₹600 this evening.",
+                                label = "Quiet café\nwithin $radiusLabel",
+                                prompt = "Find a quiet café to work within $radiusLabel",
                                 icon = Icons.Outlined.LocalCafe,
                                 tint = quickIconTint,
                                 testTag = "quick_action_cafe",
                             ),
                             ContextualAction(
-                                label = "4 logon ke liye\nchai ₹300 tak",
-                                prompt = "4 logon ke liye chai ₹300 ke andar sham ko",
+                                label = "Morning deals\nnearby",
+                                prompt = "Show the best morning shopping deals nearby",
                                 icon = Icons.Outlined.ShoppingBag,
                                 tint = quickIconTint,
                                 testTag = "quick_action_deals",
                             ),
                             ContextualAction(
-                                label = "Artisan pastries\nunder ₹550",
-                                prompt = "Artisan pastries for 3 under ₹550",
+                                label = "Plan a calm\ncafé hop",
+                                prompt = "Plan a calm morning café hop within $radiusLabel",
                                 icon = Icons.Outlined.CalendarToday,
                                 tint = quickIconTint,
                                 testTag = "quick_action_trip",
                             ),
                             ContextualAction(
-                                label = "Quiet café hop\nwithin $radiusLabel",
-                                prompt = "Plan a calm café hop within $radiusLabel",
+                                label = "Local events\ntoday",
+                                prompt = "What local neighbourhood events are happening today?",
+                                icon = Icons.Outlined.LocationOn,
+                                tint = quickIconTint,
+                                testTag = "quick_action_events",
+                            ),
+                        )
+                        "Afternoon" -> listOf(
+                            ContextualAction(
+                                label = "Quiet workspace\nfor 2 hours",
+                                prompt = "Find a quiet café workspace open now within $radiusLabel",
+                                icon = Icons.Outlined.LocalCafe,
+                                tint = quickIconTint,
+                                testTag = "quick_action_cafe",
+                            ),
+                            ContextualAction(
+                                label = "Afternoon deals\nnearby",
+                                prompt = "Find afternoon discounts and happy-hour deals nearby",
+                                icon = Icons.Outlined.ShoppingBag,
+                                tint = quickIconTint,
+                                testTag = "quick_action_deals",
+                            ),
+                            ContextualAction(
+                                label = "Walking route\naround town",
+                                prompt = "Plan a relaxed multi-stop walking route within $radiusLabel",
+                                icon = Icons.Outlined.CalendarToday,
+                                tint = quickIconTint,
+                                testTag = "quick_action_trip",
+                            ),
+                            ContextualAction(
+                                label = "Weekend pop-ups\n& markets",
+                                prompt = "Find weekend pop-ups and farmers markets nearby",
                                 icon = Icons.Outlined.LocationOn,
                                 tint = quickIconTint,
                                 testTag = "quick_action_events",
@@ -193,29 +219,29 @@ fun HomeScreen(
                         )
                         else -> listOf(
                             ContextualAction(
-                                label = "Coffee for 4\nunder ₹600",
-                                prompt = "Coffee for four under ₹600 this evening.",
+                                label = "Cosy café\nopen late",
+                                prompt = "Find a cosy café or bakery open this evening within $radiusLabel",
                                 icon = Icons.Outlined.LocalCafe,
                                 tint = quickIconTint,
                                 testTag = "quick_action_cafe",
                             ),
                             ContextualAction(
-                                label = "4 logon ke liye\nchai ₹300 tak",
-                                prompt = "4 logon ke liye chai ₹300 ke andar sham ko",
+                                label = "Evening offers\nnearby",
+                                prompt = "Show evening shopping deals and happy-hour offers nearby",
                                 icon = Icons.Outlined.ShoppingBag,
                                 tint = quickIconTint,
                                 testTag = "quick_action_deals",
                             ),
                             ContextualAction(
-                                label = "Artisan pastries\nunder ₹550",
-                                prompt = "Artisan pastries for 3 under ₹550",
+                                label = "Evening stroll\n& dessert",
+                                prompt = "Plan a relaxed evening walking route with dessert within $radiusLabel",
                                 icon = Icons.Outlined.CalendarToday,
                                 tint = quickIconTint,
                                 testTag = "quick_action_trip",
                             ),
                             ContextualAction(
-                                label = "Quiet café hop\nwithin $radiusLabel",
-                                prompt = "Plan a calm café hop within $radiusLabel",
+                                label = "Neighbourhood\nmeetups",
+                                prompt = "What local community meetups and events are coming up?",
                                 icon = Icons.Outlined.LocationOn,
                                 tint = quickIconTint,
                                 testTag = "quick_action_events",
@@ -363,50 +389,6 @@ fun HomeScreen(
                     }
 
                     Spacer(modifier = Modifier.height(18.dp))
-
-                    // Flagship Haggler Local Negotiation Preview Card
-                    OrganicGlassCard(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("home_haggler_spotlight"),
-                        accentBorder = colors.rewardsGold,
-                        onClick = onOpenDeals,
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            OrganicSectionHeader(
-                                title = "Your deal request",
-                                trailingCaption = "$activeDealOfferCount businesses responded",
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = activeDealHeadline,
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = "Tap to compare, counter, or mint QR voucher · Sample demo",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Text(
-                                    text = activeDealBestPrice,
-                                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                                    color = colors.verifiedGreen,
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(14.dp))
 
                     // 2x2 Context-Aware Intelligent Quick Actions
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {

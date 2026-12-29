@@ -47,10 +47,6 @@ import com.example.brain.models.BrainLifecycleStage
 import com.example.brain.models.ExecutionState
 import com.example.brain.models.ModelGatewayMetrics
 import com.example.data.local.ActivityLogEntity
-import com.example.haggler.MarketplaceAuditEvent
-import com.example.haggler.MarketplaceNorthStarMetrics
-import com.example.haggler.VerifiedReview
-import com.example.ui.components.AdminMarketplaceOverview
 import com.example.ui.components.OrganicGlassCard
 import com.example.ui.components.OrganicSectionHeader
 import com.example.ui.theme.HagglerTheme
@@ -72,11 +68,6 @@ fun ActivityScreen(
     onRejectAction: (ApprovalRequest) -> Unit,
     onRemoveReminder: (String) -> Unit = {},
     onClearLogs: () -> Unit,
-    marketplaceMetrics: MarketplaceNorthStarMetrics? = null,
-    marketplaceAuditEvents: List<MarketplaceAuditEvent> = emptyList(),
-    verifiedReviews: List<VerifiedReview> = emptyList(),
-    onFlagReview: (String) -> Unit = {},
-    onOpenBrain: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val colors = HagglerTheme.colors
@@ -121,17 +112,6 @@ fun ActivityScreen(
             }
 
             Spacer(modifier = Modifier.height(14.dp))
-
-            if (marketplaceMetrics != null) {
-                AdminMarketplaceOverview(
-                    metrics = marketplaceMetrics,
-                    auditEvents = marketplaceAuditEvents,
-                    reviews = verifiedReviews,
-                    onFlagReview = onFlagReview,
-                    onOpenBrain = onOpenBrain,
-                )
-                Spacer(modifier = Modifier.height(16.dp))
-            }
 
             // Active operation status card
             if (isRunning) {

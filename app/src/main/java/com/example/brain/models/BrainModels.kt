@@ -292,12 +292,10 @@ data class AuthorizedReminder(
  */
 enum class PlatformScreen(val title: String) {
     HOME("Home"),
-    DEALS("Offers"),
-    MERCHANT("Merchant"),
     WORKSPACE("Workspace"),
     DISCOVER("Discover"),
     PLANS("My Plans"),
-    ACTIVITY("Admin"),
-    BRAIN("Haggler Brain"),
+    ACTIVITY("Mission Control"),
+    BRAIN("My Brain"),
     PERSONAL("Personal Space"),
 }

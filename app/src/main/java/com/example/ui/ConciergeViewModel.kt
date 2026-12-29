@@ -43,17 +43,6 @@ import com.example.data.repository.CommunityEventsCatalogue
 import com.example.data.repository.DemoCatalogue
 import com.example.data.repository.LiveDealItem
 import com.example.data.repository.LiveDealsCatalogue
-import com.example.haggler.AlertTargetType
-import com.example.haggler.GroupPlan
-import com.example.haggler.HagglerMarketplaceState
-import com.example.haggler.HagglerMarketplaceStore
-import com.example.haggler.MarketplaceNorthStarMetrics
-import com.example.haggler.MerchantAnalytics
-import com.example.haggler.MerchantNegotiationPolicy
-import com.example.haggler.OfferStatus
-import com.example.haggler.ParsedDealIntent
-import com.example.haggler.RedemptionVerificationResult
-import com.example.haggler.UserRole
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -104,16 +93,11 @@ class ConciergeViewModel(
     private val dao = AppDatabase.getInstance(application).conciergeDao()
     private val preferencesRepo = PreferencesRepository(application)
     private val brain = AiBrainOrchestrator()
-    private val marketplaceStore = HagglerMarketplaceStore()
 
     private var activeWorkflowJob: Job? = null
 
     private val _uiState = MutableStateFlow(PlatformUiState())
     val uiState: StateFlow<PlatformUiState> = _uiState.asStateFlow()
-
-    val marketplaceState: StateFlow<HagglerMarketplaceState> = marketplaceStore.state
-    private val _lastVoucherVerification = MutableStateFlow<RedemptionVerificationResult?>(null)
-    val lastVoucherVerification: StateFlow<RedemptionVerificationResult?> = _lastVoucherVerification.asStateFlow()
 
     val gatewayMetrics: StateFlow<ModelGatewayMetrics> = brain.gatewayMetrics
 
@@ -977,187 +961,6 @@ class ConciergeViewModel(
     fun setReducedMotion(enabled: Boolean) { viewModelScope.launch { preferencesRepo.setReducedMotion(enabled) } }
     fun setProactiveSuggestionsEnabled(enabled: Boolean) { viewModelScope.launch { preferencesRepo.setProactiveSuggestionsEnabled(enabled) } }
     fun consumeSnackbar() { _uiState.update { it.copy(snackbarMessage = null) } }
-
-    // ─── Haggler Negotiation Marketplace Actions (HAG-01 through HAG-07) ───
-
-    fun openDealsWithDraft(rawPrompt: String) {
-        val trimmed = rawPrompt.trim()
-        if (trimmed.isEmpty()) {
-            selectScreen(PlatformScreen.DEALS)
-            return
-        }
-        marketplaceStore.prepareDealDraft(trimmed, preferences.value.maxDistanceKm.toDouble())
-        _uiState.update {
-            it.copy(
-                currentScreen = PlatformScreen.DEALS,
-                queryInput = "",
-                snackbarMessage = "Review extracted deal details before sending.",
-            )
-        }
-    }
-
-    fun prepareDealDraft(rawPrompt: String) {
-        marketplaceStore.prepareDealDraft(rawPrompt, preferences.value.maxDistanceKm.toDouble())
-    }
-
-    fun clearDealDraft() {
-        marketplaceStore.clearDraft()
-    }
-
-    fun confirmAndBroadcastDeal(intent: ParsedDealIntent) {
-        val result = marketplaceStore.confirmAndBroadcastRequest(intent)
-        result.fold(
-            onSuccess = { req ->
-                val count = req.matchedMerchantIds.size
-                _uiState.update {
-                    it.copy(snackbarMessage = "Deal request sent to $count eligible nearby businesses.")
-                }
-            },
-            onFailure = { err ->
-                _uiState.update { it.copy(snackbarMessage = err.message ?: "Could not broadcast request.") }
-            },
-        )
-    }
-
-    fun submitShopperCounterOffer(offerId: String, priceInr: Int, note: String) {
-        marketplaceStore.submitShopperCounterOffer(offerId, priceInr, note).fold(
-            onSuccess = { reply ->
-                _uiState.update { it.copy(snackbarMessage = "Counteroffer v${reply.version} sent (${reply.status.label}).") }
-            },
-            onFailure = { err ->
-                _uiState.update { it.copy(snackbarMessage = err.message ?: "Counteroffer failed.") }
-            },
-        )
-    }
-
-    fun acceptMerchantOffer(offerId: String) {
-        marketplaceStore.acceptOfferIdempotent(offerId).fold(
-            onSuccess = { voucher ->
-                _uiState.update {
-                    it.copy(snackbarMessage = "Signed QR voucher ${voucher.displayCode} ready to redeem.")
-                }
-            },
-            onFailure = { err ->
-                _uiState.update { it.copy(snackbarMessage = err.message ?: "Could not accept offer.") }
-            },
-        )
-    }
-
-    fun cancelDealRequest(requestId: String) {
-        marketplaceStore.cancelRequest(requestId)
-        _uiState.update { it.copy(snackbarMessage = "Deal request cancelled.") }
-    }
-
-    fun selectActiveMerchant(merchantId: String) {
-        marketplaceStore.setActiveMerchant(merchantId)
-        _lastVoucherVerification.value = null
-    }
-
-    fun submitMerchantResponse(
-        requestId: String,
-        status: OfferStatus,
-        priceInr: Int,
-        inclusions: String,
-        conditions: String,
-    ) {
-        val merchantId = marketplaceStore.state.value.activeMerchantId
-        marketplaceStore.submitMerchantResponse(requestId, merchantId, status, priceInr, inclusions, conditions).fold(
-            onSuccess = { offer ->
-                _uiState.update { it.copy(snackbarMessage = "Sent ${offer.status.label} (v${offer.version}).") }
-            },
-            onFailure = { err ->
-                _uiState.update { it.copy(snackbarMessage = err.message ?: "Could not send response.") }
-            },
-        )
-    }
-
-    fun verifyMerchantQrVoucher(codeOrPayload: String) {
-        val merchantId = marketplaceStore.state.value.activeMerchantId
-        val result = marketplaceStore.verifyAndRedeemVoucher(codeOrPayload, merchantId)
-        _lastVoucherVerification.value = result
-        _uiState.update {
-            it.copy(
-                snackbarMessage = when (result) {
-                    is RedemptionVerificationResult.Success -> "Verified visit recorded (${result.voucher.displayCode})."
-                    is RedemptionVerificationResult.Failure -> result.reason
-                },
-            )
-        }
-    }
-
-    fun confirmMerchantPurchase(voucherId: String, amountInr: Int) {
-        val merchantId = marketplaceStore.state.value.activeMerchantId
-        marketplaceStore.confirmVoucherPurchase(voucherId, amountInr, merchantId).fold(
-            onSuccess = {
-                _uiState.update { it.copy(snackbarMessage = "Purchase ₹$amountInr confirmed separately.") }
-            },
-            onFailure = { err ->
-                _uiState.update { it.copy(snackbarMessage = err.message ?: "Could not confirm purchase.") }
-            },
-        )
-    }
-
-    fun currentMerchantPolicy(): MerchantNegotiationPolicy? =
-        marketplaceStore.getConfidentialPolicyForMerchant(marketplaceStore.state.value.activeMerchantId)
-
-    fun currentMerchantAnalytics(): MerchantAnalytics =
-        marketplaceStore.computeMerchantAnalytics(marketplaceStore.state.value.activeMerchantId)
-
-    fun currentNorthStarMetrics(): MarketplaceNorthStarMetrics =
-        marketplaceStore.computeNorthStarMetrics()
-
-    fun updateMerchantPolicy(policy: MerchantNegotiationPolicy) {
-        marketplaceStore.updateMerchantPolicy(policy)
-        _uiState.update { it.copy(snackbarMessage = "Merchant rules saved (minimum floor stays private).") }
-    }
-
-    fun toggleAlertSubscription(alertId: String) = marketplaceStore.toggleAlertEnabled(alertId)
-    fun addAlertSubscription(type: AlertTargetType, label: String) = marketplaceStore.addAlertSubscription(type, label)
-    fun unsubscribeAlert(alertId: String) = marketplaceStore.unsubscribeAlert(alertId)
-
-    fun castGroupVote(groupPlanId: String, memberName: String, optionId: String) =
-        marketplaceStore.castGroupVote(groupPlanId, memberName, optionId)
-
-    fun approveGroupPlanOption(groupPlanId: String, optionId: String) {
-        marketplaceStore.approveGroupPlanOption(groupPlanId, optionId)
-        _uiState.update { it.copy(snackbarMessage = "Organiser approved option for group request.") }
-    }
-
-    fun launchDealFromGroupPlan(groupPlan: GroupPlan) {
-        val chosen = groupPlan.options.find { it.id == groupPlan.organiserApprovedOptionId }
-            ?: groupPlan.winningOption()
-        val prompt = "${chosen?.summary ?: "Group café package"} for ${groupPlan.groupSize} under ₹${groupPlan.sharedBudgetInr} ${groupPlan.timeWindow}"
-        marketplaceStore.prepareDealDraft(prompt, preferences.value.maxDistanceKm.toDouble())
-        _uiState.update { it.copy(snackbarMessage = "Group request ready for final confirmation.") }
-    }
-
-    fun submitVerifiedReview(voucherId: String, rating: Int, comment: String) {
-        marketplaceStore.submitVerifiedReview(voucherId, rating, comment).fold(
-            onSuccess = { _uiState.update { it.copy(snackbarMessage = "Verified redemption review published.") } },
-            onFailure = { err -> _uiState.update { it.copy(snackbarMessage = err.message ?: "Review blocked.") } },
-        )
-    }
-
-    fun replyToMerchantReview(reviewId: String, reply: String) {
-        marketplaceStore.replyToReview(reviewId, marketplaceStore.state.value.activeMerchantId, reply)
-        _uiState.update { it.copy(snackbarMessage = "Reply posted.") }
-    }
-
-    fun flagReview(reviewId: String) = marketplaceStore.flagReview(reviewId)
-
-    fun switchRole(role: UserRole) {
-        marketplaceStore.setActiveRole(role)
-        val screen = when (role) {
-            UserRole.SHOPPER -> PlatformScreen.DEALS
-            UserRole.MERCHANT -> PlatformScreen.MERCHANT
-            UserRole.ADMIN -> PlatformScreen.ACTIVITY
-        }
-        selectScreen(screen)
-    }
-
-    fun notifyCopied(message: String) {
-        _uiState.update { it.copy(snackbarMessage = message) }
-    }
 
     private suspend fun persistConversation(turn: BrainTurnResponse) {
         val ids = turn.blocks.filterIsInstance<AdaptiveBlock.RecommendationCardsBlock>()
