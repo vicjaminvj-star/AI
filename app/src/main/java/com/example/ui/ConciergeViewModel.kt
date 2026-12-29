@@ -1,0 +1,812 @@
+package com.example.ui
+
+import android.app.Application
+import android.util.Log
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.brain.AiBrainOrchestrator
+import com.example.brain.engines.ContextIntelligenceEngine
+import com.example.brain.engines.ProactiveIntelligenceEngine
+import com.example.brain.models.ActivityLogRecord
+import com.example.brain.models.AuthorizedReminder
+import com.example.brain.models.AdaptiveBlock
+import com.example.brain.models.AgentId
+import com.example.brain.models.ApprovalRequest
+import com.example.brain.models.BrainLifecycleStage
+import com.example.brain.models.BrainTurnResponse
+import com.example.brain.models.ContextSnapshot
+import com.example.brain.models.ExecutionState
+import com.example.brain.models.MemoryRecord
+import com.example.brain.models.MemoryType
+import com.example.brain.models.ModelGatewayMetrics
+import com.example.brain.models.PlatformScreen
+import com.example.brain.models.ProactiveSuggestion
+import com.example.brain.models.SculptureState
+import com.example.brain.models.SensitivityLevel
+import com.example.data.local.ActivityLogEntity
+import com.example.data.local.AppDatabase
+import com.example.data.local.ConversationEntity
+import com.example.data.local.MemoryRecordEntity
+import com.example.data.local.PreferencesRepository
+import com.example.data.local.SavedPlaceEntity
+import com.example.data.local.SavedPlanEntity
+import com.example.data.model.ConciergePlan
+import com.example.data.model.NeighbourhoodPlace
+import com.example.data.model.PlanStop
+import com.example.data.model.ThemeMode
+import com.example.data.model.UserPreferences
+import com.example.data.repository.DemoCatalogue
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.util.UUID
+
+private const val TAG = "ConciergeViewModel"
+
+data class PlatformUiState(
+    val currentScreen: PlatformScreen = PlatformScreen.HOME,
+    val queryInput: String = "",
+    val workspaceInput: String = "",
+    val refineInput: String = "",
+    val isThinking: Boolean = false,
+    val lifecycleStage: BrainLifecycleStage = BrainLifecycleStage.IDLE,
+    val sculptureState: SculptureState = SculptureState.IDLE,
+    val activeTurn: BrainTurnResponse? = null,
+    val activePlan: ConciergePlan? = null,
+    val pendingApprovals: Map<String, ApprovalRequest> = emptyMap(),
+    val authorizedReminders: List<AuthorizedReminder> = emptyList(),
+    val dismissedProactiveIds: Set<String> = emptySet(),
+    val feedbackBoosts: Map<String, Int> = emptyMap(),
+    val detailPlace: NeighbourhoodPlace? = null,
+    val showMapSheet: Boolean = false,
+    val mapDrawRoute: Boolean = false,
+    val mapInitialPlaceId: String? = null,
+    val showActivePlanSheet: Boolean = false,
+    val snackbarMessage: String? = null,
+)
+
+class ConciergeViewModel(
+    application: Application,
+) : AndroidViewModel(application) {
+
+    private val dao = AppDatabase.getInstance(application).conciergeDao()
+    private val preferencesRepo = PreferencesRepository(application)
+    private val brain = AiBrainOrchestrator()
+
+    private var activeWorkflowJob: Job? = null
+
+    private val _uiState = MutableStateFlow(PlatformUiState())
+    val uiState: StateFlow<PlatformUiState> = _uiState.asStateFlow()
+
+    val gatewayMetrics: StateFlow<ModelGatewayMetrics> = brain.gatewayMetrics
+
+    val preferences: StateFlow<UserPreferences> = preferencesRepo.preferencesFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = UserPreferences(),
+    )
+
+    val savedPlaceIds: StateFlow<Set<String>> = dao.observeSavedPlaces()
+        .map { list -> list.map { it.placeId }.toSet() }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = emptySet(),
+        )
+
+    val savedPlans: StateFlow<List<SavedPlanEntity>> = dao.observeSavedPlans()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = emptyList(),
+        )
+
+    val conversations: StateFlow<List<ConversationEntity>> = dao.observeConversations()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = emptyList(),
+        )
+
+    val activityLogs: StateFlow<List<ActivityLogEntity>> = dao.observeActivityLogs()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = emptyList(),
+        )
+
+    val memories: StateFlow<List<MemoryRecord>> = dao.observeMemories()
+        .map { list -> list.map { it.toDomain() } }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = emptyList(),
+        )
+
+    init {
+        seedInitialMemoriesIfEmpty()
+    }
+
+    private fun seedInitialMemoriesIfEmpty() {
+        viewModelScope.launch {
+            val existing = dao.observeMemories().first()
+            if (existing.isEmpty()) {
+                val now = System.currentTimeMillis()
+                dao.insertMemory(
+                    MemoryRecordEntity(
+                        id = "mem_quiet_focus",
+                        typeName = MemoryType.PREFERENCE.name,
+                        title = "Focus-friendly spaces",
+                        content = "Prefers calm acoustics, daylight seating, and power outlets when working away from home.",
+                        source = "Starter demo preference (editable)",
+                        timestamp = now,
+                        relevance = 0.9f,
+                        confidence = 0.85f,
+                        sensitivityName = SensitivityLevel.LOW.name,
+                        retentionPolicy = "Keep until deleted",
+                        isConfirmed = false,
+                        isEnabled = true,
+                    ),
+                )
+                dao.insertMemory(
+                    MemoryRecordEntity(
+                        id = "mem_rewards_goal",
+                        typeName = MemoryType.GOAL.name,
+                        title = "Discover local offers",
+                        content = "Interested in verified local visits and sample rewards within a comfortable walking radius.",
+                        source = "Starter demo goal (editable)",
+                        timestamp = now - 60_000L,
+                        relevance = 0.8f,
+                        confidence = 0.78f,
+                        sensitivityName = SensitivityLevel.LOW.name,
+                        retentionPolicy = "Keep until deleted",
+                        isConfirmed = false,
+                        isEnabled = true,
+                    ),
+                )
+            }
+        }
+    }
+
+    fun currentContextSnapshot(): ContextSnapshot =
+        ContextIntelligenceEngine.buildSnapshot(preferences.value, _uiState.value.activePlan?.title)
+
+    fun currentProactiveSuggestions(): List<ProactiveSuggestion> {
+        val state = _uiState.value
+        val pendingCount = state.pendingApprovals.values.count { it.state == ExecutionState.AWAITING_APPROVAL }
+        return ProactiveIntelligenceEngine.generateSuggestions(
+            preferences = preferences.value,
+            memories = memories.value,
+            activePlanTitle = state.activePlan?.title,
+            pendingApprovalsCount = pendingCount,
+            savedPlacesCount = savedPlaceIds.value.size,
+            dismissedIds = state.dismissedProactiveIds,
+        )
+    }
+
+    fun dismissProactiveSuggestion(id: String) {
+        _uiState.update { it.copy(dismissedProactiveIds = it.dismissedProactiveIds + id) }
+    }
+
+    fun runProactiveSuggestion(suggestion: ProactiveSuggestion) {
+        when {
+            suggestion.opensScreen != null -> selectScreen(suggestion.opensScreen)
+            suggestion.targetPrompt != null -> submitQuery(rawText = suggestion.targetPrompt, openWorkspace = true)
+        }
+    }
+
+    fun selectScreen(screen: PlatformScreen) {
+        _uiState.update { it.copy(currentScreen = screen) }
+    }
+
+    fun onQueryInputChange(value: String) {
+        _uiState.update {
+            it.copy(
+                queryInput = value,
+                sculptureState = if (it.isThinking) it.sculptureState
+                else if (value.isNotBlank()) SculptureState.LISTENING
+                else SculptureState.IDLE,
+            )
+        }
+    }
+
+    fun onWorkspaceInputChange(value: String) {
+        _uiState.update { it.copy(workspaceInput = value) }
+    }
+
+    fun onRefineInputChange(value: String) {
+        _uiState.update { it.copy(refineInput = value) }
+    }
+
+    fun submitQuery(rawText: String? = null, openWorkspace: Boolean = true) {
+        val text = (rawText ?: if (_uiState.value.currentScreen == PlatformScreen.WORKSPACE) {
+            _uiState.value.workspaceInput
+        } else {
+            _uiState.value.queryInput
+        }).trim()
+
+        if (text.isEmpty()) {
+            _uiState.update { it.copy(snackbarMessage = "Please enter a request first.") }
+            return
+        }
+
+        activeWorkflowJob?.cancel()
+        activeWorkflowJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isThinking = true,
+                    lifecycleStage = BrainLifecycleStage.INTENT_DETECTION,
+                    sculptureState = SculptureState.UNDERSTANDING,
+                    currentScreen = if (openWorkspace) PlatformScreen.WORKSPACE else it.currentScreen,
+                    queryInput = if (rawText == null && it.currentScreen == PlatformScreen.HOME) "" else it.queryInput,
+                    workspaceInput = if (rawText == null && it.currentScreen == PlatformScreen.WORKSPACE) "" else it.workspaceInput,
+                )
+            }
+            try {
+                val result = brain.process(
+                    rawQuery = text,
+                    preferences = preferences.value,
+                    memories = memories.value,
+                    previousTurn = _uiState.value.activeTurn,
+                    activePlan = _uiState.value.activePlan,
+                    feedbackBoosts = _uiState.value.feedbackBoosts,
+                    onStageChange = { stage, mood ->
+                        _uiState.update { it.copy(lifecycleStage = stage, sculptureState = mood) }
+                    },
+                    onPreliminaryResponse = { previewTurn ->
+                        _uiState.update { state ->
+                            if (state.isThinking) state.copy(activeTurn = previewTurn) else state
+                        }
+                    },
+                )
+
+                val newApprovals = result.proposedApprovals.associateBy { it.id }
+                _uiState.update { state ->
+                    state.copy(
+                        isThinking = false,
+                        lifecycleStage = BrainLifecycleStage.IDLE,
+                        sculptureState = SculptureState.COMPLETED,
+                        activeTurn = result.response,
+                        activePlan = result.generatedPlan ?: state.activePlan,
+                        pendingApprovals = state.pendingApprovals + newApprovals,
+                    )
+                }
+
+                // Persist audit logs & conversation off the critical UI path
+                viewModelScope.launch(Dispatchers.IO) {
+                    result.activityLogs.forEach { log -> persistActivityLog(log) }
+                    persistConversation(result.response)
+                }
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "Brain workflow timed out", e)
+                persistActivityLog(
+                    ActivityLogRecord(
+                        id = UUID.randomUUID().toString(),
+                        title = "Workflow timed out",
+                        detail = "Gemini exceeded the split failover budget.",
+                        agentName = AgentId.VERIFICATION.displayName,
+                        toolId = null,
+                        state = ExecutionState.FAILED,
+                        evidence = "TimeoutCancellationException",
+                        modelUsed = "gemini-3.5-flash-lite",
+                        durationMs = 0L,
+                    ),
+                )
+                _uiState.update {
+                    it.copy(
+                        isThinking = false,
+                        lifecycleStage = BrainLifecycleStage.IDLE,
+                        sculptureState = SculptureState.ERROR,
+                        snackbarMessage = "Request timed out. Please try again.",
+                    )
+                }
+            } catch (e: CancellationException) {
+                persistActivityLog(
+                    ActivityLogRecord(
+                        id = UUID.randomUUID().toString(),
+                        title = "Workflow cancelled",
+                        detail = "Stopped by user before completion.",
+                        agentName = AgentId.EXECUTION.displayName,
+                        toolId = null,
+                        state = ExecutionState.CANCELLED,
+                        evidence = "Coroutine cancelled cleanly",
+                        modelUsed = null,
+                        durationMs = 0L,
+                    ),
+                )
+                _uiState.update {
+                    it.copy(
+                        isThinking = false,
+                        lifecycleStage = BrainLifecycleStage.IDLE,
+                        sculptureState = SculptureState.IDLE,
+                    )
+                }
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Brain workflow failed", e)
+                persistActivityLog(
+                    ActivityLogRecord(
+                        id = UUID.randomUUID().toString(),
+                        title = "Workflow error",
+                        detail = e.localizedMessage ?: "Unexpected error",
+                        agentName = AgentId.VERIFICATION.displayName,
+                        toolId = null,
+                        state = ExecutionState.FAILED,
+                        evidence = e::class.simpleName,
+                        modelUsed = null,
+                        durationMs = 0L,
+                    ),
+                )
+                _uiState.update {
+                    it.copy(
+                        isThinking = false,
+                        lifecycleStage = BrainLifecycleStage.IDLE,
+                        sculptureState = SculptureState.ERROR,
+                        snackbarMessage = e.localizedMessage ?: "Couldn't complete AI request.",
+                    )
+                }
+            }
+        }
+    }
+
+    fun cancelActiveWorkflow() {
+        activeWorkflowJob?.cancel()
+        activeWorkflowJob = null
+        _uiState.update {
+            it.copy(
+                isThinking = false,
+                lifecycleStage = BrainLifecycleStage.IDLE,
+                sculptureState = SculptureState.IDLE,
+                snackbarMessage = "Workflow cancelled",
+            )
+        }
+    }
+
+    fun refineCurrentPlan() {
+        val instruction = _uiState.value.refineInput.trim()
+        if (instruction.isEmpty()) {
+            _uiState.update { it.copy(snackbarMessage = "Enter a refinement instruction first.") }
+            return
+        }
+        _uiState.update { it.copy(refineInput = "") }
+        submitQuery(rawText = "Refine plan: $instruction", openWorkspace = false)
+    }
+
+    fun approveAction(request: ApprovalRequest) {
+        viewModelScope.launch {
+            var newReminder: AuthorizedReminder? = null
+            when (request.toolId) {
+                "save_memory" -> {
+                    dao.insertMemory(
+                        MemoryRecordEntity(
+                            id = "mem_${UUID.randomUUID()}",
+                            typeName = MemoryType.PREFERENCE.name,
+                            title = request.payloadValue.take(40),
+                            content = request.payloadValue,
+                            source = "Approved by user in Workspace",
+                            timestamp = System.currentTimeMillis(),
+                            relevance = 0.92f,
+                            confidence = 0.98f,
+                            sensitivityName = SensitivityLevel.MEDIUM.name,
+                            retentionPolicy = "Keep until deleted",
+                            isConfirmed = true,
+                            isEnabled = true,
+                        ),
+                    )
+                }
+                "schedule_reminder_preview" -> {
+                    newReminder = AuthorizedReminder(
+                        id = "rem_${UUID.randomUUID()}",
+                        text = request.payloadValue,
+                    )
+                }
+                else -> Unit
+            }
+            val updatedReq = request.copy(state = ExecutionState.COMPLETED)
+            persistActivityLog(
+                ActivityLogRecord(
+                    id = UUID.randomUUID().toString(),
+                    title = "Approved: ${request.title}",
+                    detail = request.payloadValue,
+                    agentName = AgentId.EXECUTION.displayName,
+                    toolId = request.toolId,
+                    state = ExecutionState.COMPLETED,
+                    evidence = if (request.toolId == "schedule_reminder_preview") {
+                        "Recorded as internal reminder preview after approval"
+                    } else {
+                        "Executed after explicit user confirmation"
+                    },
+                    modelUsed = "deterministic",
+                    durationMs = 12L,
+                ),
+            )
+            _uiState.update { state ->
+                state.copy(
+                    pendingApprovals = state.pendingApprovals + (request.id to updatedReq),
+                    authorizedReminders = if (newReminder != null) listOf(newReminder) + state.authorizedReminders else state.authorizedReminders,
+                    snackbarMessage = "${request.title} approved & executed",
+                )
+            }
+        }
+    }
+
+    fun removeAuthorizedReminder(id: String) {
+        _uiState.update { state ->
+            state.copy(authorizedReminders = state.authorizedReminders.filterNot { it.id == id })
+        }
+    }
+
+    fun rejectAction(request: ApprovalRequest) {
+        viewModelScope.launch {
+            val updatedReq = request.copy(state = ExecutionState.CANCELLED)
+            persistActivityLog(
+                ActivityLogRecord(
+                    id = UUID.randomUUID().toString(),
+                    title = "Declined: ${request.title}",
+                    detail = "No changes made.",
+                    agentName = AgentId.SECURITY_POLICY.displayName,
+                    toolId = request.toolId,
+                    state = ExecutionState.CANCELLED,
+                    evidence = "User rejected approval gate",
+                    modelUsed = null,
+                    durationMs = 0L,
+                ),
+            )
+            _uiState.update {
+                it.copy(
+                    pendingApprovals = it.pendingApprovals + (request.id to updatedReq),
+                    snackbarMessage = "Action declined",
+                )
+            }
+        }
+    }
+
+    fun rateActiveResponse(turnId: String, rating: Int) {
+        _uiState.update { state ->
+            val currentTurn = state.activeTurn ?: return@update state
+            if (currentTurn.id != turnId) return@update state
+            val newBoosts = state.feedbackBoosts.toMutableMap()
+            currentTurn.blocks.filterIsInstance<AdaptiveBlock.RecommendationCardsBlock>()
+                .flatMap { it.places }
+                .forEach { place ->
+                    newBoosts[place.id] = (newBoosts[place.id] ?: 0) + rating
+                }
+            state.copy(
+                activeTurn = currentTurn.copy(userRating = rating),
+                feedbackBoosts = newBoosts,
+                snackbarMessage = if (rating > 0) "Thanks — ranking updated" else "Noted — we'll adjust future picks",
+            )
+        }
+    }
+
+    fun addManualMemory(
+        title: String,
+        content: String,
+        type: MemoryType = MemoryType.PREFERENCE,
+        sensitivity: SensitivityLevel = SensitivityLevel.MEDIUM,
+    ) {
+        viewModelScope.launch {
+            dao.insertMemory(
+                MemoryRecordEntity(
+                    id = "mem_${UUID.randomUUID()}",
+                    typeName = type.name,
+                    title = title,
+                    content = content,
+                    source = "Added manually in My AI Brain",
+                    timestamp = System.currentTimeMillis(),
+                    relevance = 0.9f,
+                    confidence = 1.0f,
+                    sensitivityName = sensitivity.name,
+                    retentionPolicy = "Keep until deleted",
+                    isConfirmed = true,
+                    isEnabled = true,
+                ),
+            )
+            _uiState.update { it.copy(snackbarMessage = "${type.label} memory saved") }
+        }
+    }
+
+    fun confirmMemory(record: MemoryRecord) {
+        viewModelScope.launch {
+            dao.insertMemory(
+                MemoryRecordEntity(
+                    id = record.id,
+                    typeName = record.type.name,
+                    title = record.title,
+                    content = record.content,
+                    source = "Confirmed by user",
+                    timestamp = System.currentTimeMillis(),
+                    relevance = record.relevance,
+                    confidence = 1.0f,
+                    sensitivityName = record.sensitivity.name,
+                    retentionPolicy = record.retentionPolicy,
+                    isConfirmed = true,
+                    isEnabled = true,
+                ),
+            )
+            _uiState.update { it.copy(snackbarMessage = "Memory confirmed") }
+        }
+    }
+
+    fun toggleMemoryEnabled(id: String, enabled: Boolean) {
+        viewModelScope.launch { dao.setMemoryEnabled(id, enabled) }
+    }
+
+    fun deleteMemory(id: String) {
+        viewModelScope.launch {
+            dao.deleteMemory(id)
+            _uiState.update { it.copy(snackbarMessage = "Memory deleted") }
+        }
+    }
+
+    fun clearGatewayCache() {
+        brain.clearGatewayCache()
+        _uiState.update { it.copy(snackbarMessage = "Model cache cleared") }
+    }
+
+    fun clearActivityLogs() {
+        viewModelScope.launch { dao.clearActivityLogs() }
+    }
+
+    fun addPlaceToPlan(place: NeighbourhoodPlace) {
+        val current = _uiState.value.activePlan
+        val updated = if (current == null) {
+            ConciergePlan(
+                id = "plan_${System.currentTimeMillis()}",
+                title = "Your Custom Plan",
+                subtitle = "Started with ${place.name}",
+                categoryLabel = place.category.label,
+                stops = listOf(
+                    PlanStop(
+                        stopId = "${place.id}_0",
+                        place = place,
+                        estimatedLegKm = place.distanceKm,
+                        estimatedStayMinutes = place.suggestedStayMinutes,
+                        stayLabel = place.suggestedStayLabel,
+                        travelTip = "Start here · ${place.hours}",
+                    ),
+                ),
+            )
+        } else if (current.stops.any { it.place.id == place.id }) {
+            current
+        } else {
+            val nextIdx = current.stops.size
+            current.copy(
+                isSaved = false,
+                stops = current.stops + PlanStop(
+                    stopId = "${place.id}_${System.currentTimeMillis()}",
+                    place = place,
+                    estimatedLegKm = place.distanceKm,
+                    estimatedStayMinutes = place.suggestedStayMinutes,
+                    stayLabel = place.suggestedStayLabel,
+                    travelTip = "~10 min walk from stop $nextIdx",
+                ),
+            )
+        }
+        _uiState.update {
+            it.copy(
+                activePlan = updated,
+                detailPlace = null,
+                currentScreen = PlatformScreen.PLANS,
+                snackbarMessage = "Added ${place.name} to your plan",
+            )
+        }
+    }
+
+    fun toggleExpandStop(stopId: String) {
+        _uiState.update { state ->
+            val plan = state.activePlan ?: return@update state
+            state.copy(
+                activePlan = plan.copy(
+                    stops = plan.stops.map { stop ->
+                        if (stop.stopId == stopId) stop.copy(isExpanded = !stop.isExpanded) else stop
+                    },
+                ),
+            )
+        }
+    }
+
+    fun moveStopUp(index: Int) {
+        if (index <= 0) return
+        _uiState.update { state ->
+            val plan = state.activePlan ?: return@update state
+            val list = plan.stops.toMutableList()
+            val item = list.removeAt(index)
+            list.add(index - 1, item)
+            state.copy(activePlan = plan.copy(stops = reIndexTips(list), isSaved = false))
+        }
+    }
+
+    fun moveStopDown(index: Int) {
+        _uiState.update { state ->
+            val plan = state.activePlan ?: return@update state
+            if (index >= plan.stops.lastIndex) return@update state
+            val list = plan.stops.toMutableList()
+            val item = list.removeAt(index)
+            list.add(index + 1, item)
+            state.copy(activePlan = plan.copy(stops = reIndexTips(list), isSaved = false))
+        }
+    }
+
+    fun removeStop(stopId: String) {
+        _uiState.update { state ->
+            val plan = state.activePlan ?: return@update state
+            state.copy(activePlan = plan.copy(stops = reIndexTips(plan.stops.filterNot { it.stopId == stopId }), isSaved = false))
+        }
+    }
+
+    private fun reIndexTips(stops: List<PlanStop>): List<PlanStop> =
+        stops.mapIndexed { idx, stop ->
+            stop.copy(
+                travelTip = if (idx == 0) "Start here · ${stop.place.hours}" else "~${9 + idx * 3} min pleasant walk from stop $idx",
+            )
+        }
+
+    fun toggleSavePlace(place: NeighbourhoodPlace) {
+        viewModelScope.launch {
+            if (place.id in savedPlaceIds.value) {
+                dao.deleteSavedPlace(place.id)
+                _uiState.update { it.copy(snackbarMessage = "Removed ${place.name}") }
+            } else {
+                dao.insertSavedPlace(SavedPlaceEntity(place.id, place.name, place.category.label))
+                _uiState.update { it.copy(snackbarMessage = "Saved ${place.name}") }
+            }
+        }
+    }
+
+    fun removeSavedPlaceById(placeId: String) {
+        viewModelScope.launch { dao.deleteSavedPlace(placeId) }
+    }
+
+    fun toggleSaveCurrentPlan() {
+        val plan = _uiState.value.activePlan ?: return
+        viewModelScope.launch {
+            if (plan.isSaved) {
+                dao.deleteSavedPlan(plan.id)
+                _uiState.update { it.copy(activePlan = plan.copy(isSaved = false), snackbarMessage = "Plan removed from saved") }
+            } else {
+                dao.insertSavedPlan(
+                    SavedPlanEntity(
+                        planId = plan.id,
+                        title = plan.title,
+                        subtitle = plan.subtitle,
+                        categoryLabel = plan.categoryLabel,
+                        placeIdsCsv = plan.stops.joinToString(",") { it.place.id },
+                        totalDistanceKm = plan.totalDistanceKm,
+                        totalDurationLabel = plan.totalDurationLabel,
+                    ),
+                )
+                _uiState.update { it.copy(activePlan = plan.copy(isSaved = true), snackbarMessage = "Saved ${plan.title}") }
+            }
+        }
+    }
+
+    fun openSavedPlan(entity: SavedPlanEntity) {
+        val stops = entity.placeIdsCsv.split(",").mapNotNull { DemoCatalogue.byId(it) }.mapIndexed { index, place ->
+            PlanStop(
+                stopId = "${place.id}_$index",
+                place = place,
+                estimatedLegKm = place.distanceKm,
+                estimatedStayMinutes = place.suggestedStayMinutes,
+                stayLabel = place.suggestedStayLabel,
+                travelTip = if (index == 0) "Start here · ${place.hours}" else "~${9 + index * 3} min walk from stop $index",
+            )
+        }
+        _uiState.update {
+            it.copy(
+                activePlan = ConciergePlan(
+                    id = entity.planId,
+                    title = entity.title,
+                    subtitle = entity.subtitle,
+                    categoryLabel = entity.categoryLabel,
+                    stops = stops,
+                    isSaved = true,
+                ),
+                currentScreen = PlatformScreen.PLANS,
+            )
+        }
+    }
+
+    fun deleteSavedPlan(planId: String) {
+        viewModelScope.launch { dao.deleteSavedPlan(planId) }
+    }
+
+    fun replayConversation(entity: ConversationEntity) {
+        submitQuery(rawText = entity.query, openWorkspace = true)
+    }
+
+    fun clearHistory() {
+        viewModelScope.launch {
+            dao.clearConversations()
+            _uiState.update { it.copy(snackbarMessage = "History cleared") }
+        }
+    }
+
+    fun navigateBack() {
+        _uiState.update { state ->
+            when (state.currentScreen) {
+                PlatformScreen.HOME -> state
+                PlatformScreen.BRAIN -> state.copy(currentScreen = PlatformScreen.PERSONAL)
+                else -> state.copy(currentScreen = PlatformScreen.HOME, sculptureState = SculptureState.IDLE)
+            }
+        }
+    }
+
+    fun openPlaceDetail(place: NeighbourhoodPlace) { _uiState.update { it.copy(detailPlace = place) } }
+    fun dismissPlaceDetail() { _uiState.update { it.copy(detailPlace = null) } }
+    fun openMapSheet(drawRoute: Boolean, initialPlaceId: String? = null) {
+        _uiState.update { it.copy(detailPlace = null, showMapSheet = true, mapDrawRoute = drawRoute, mapInitialPlaceId = initialPlaceId) }
+    }
+    fun dismissMapSheet() { _uiState.update { it.copy(showMapSheet = false) } }
+    fun startPlanWalkthrough() { _uiState.update { it.copy(showActivePlanSheet = true) } }
+    fun dismissActivePlanSheet() { _uiState.update { it.copy(showActivePlanSheet = false) } }
+    fun toggleQuickThemeMode(currentlyDark: Boolean) {
+        viewModelScope.launch { preferencesRepo.setThemeMode(if (currentlyDark) ThemeMode.LIGHT else ThemeMode.DARK) }
+    }
+    fun setThemeMode(mode: ThemeMode) { viewModelScope.launch { preferencesRepo.setThemeMode(mode) } }
+    fun setMaxDistance(km: Float) { viewModelScope.launch { preferencesRepo.setMaxDistance(km) } }
+    fun setPreferQuietWorkspaces(enabled: Boolean) { viewModelScope.launch { preferencesRepo.setPreferQuietWorkspaces(enabled) } }
+    fun setPrioritiseRewards(enabled: Boolean) { viewModelScope.launch { preferencesRepo.setPrioritiseRewards(enabled) } }
+    fun setReducedMotion(enabled: Boolean) { viewModelScope.launch { preferencesRepo.setReducedMotion(enabled) } }
+    fun setProactiveSuggestionsEnabled(enabled: Boolean) { viewModelScope.launch { preferencesRepo.setProactiveSuggestionsEnabled(enabled) } }
+    fun consumeSnackbar() { _uiState.update { it.copy(snackbarMessage = null) } }
+
+    private suspend fun persistConversation(turn: BrainTurnResponse) {
+        val ids = turn.blocks.filterIsInstance<AdaptiveBlock.RecommendationCardsBlock>()
+            .flatMap { b -> b.places.map { it.id } }
+        val chips = turn.blocks.filterIsInstance<AdaptiveBlock.FollowUpChipsBlock>()
+            .flatMap { it.chips }
+        dao.insertConversation(
+            ConversationEntity(
+                id = turn.id,
+                query = turn.userQuery,
+                responseSummary = turn.summary,
+                placeIdsCsv = ids.joinToString(","),
+                chipsPipeSeparated = chips.joinToString("|"),
+                timestamp = turn.timestamp,
+            ),
+        )
+    }
+
+    private suspend fun persistActivityLog(record: ActivityLogRecord) {
+        dao.insertActivityLog(
+            ActivityLogEntity(
+                id = record.id,
+                title = record.title,
+                detail = record.detail,
+                agentName = record.agentName,
+                toolId = record.toolId,
+                stateName = record.state.name,
+                evidence = record.evidence,
+                modelUsed = record.modelUsed,
+                durationMs = record.durationMs,
+                timestamp = record.timestamp,
+            ),
+        )
+    }
+}
+
+private fun MemoryRecordEntity.toDomain(): MemoryRecord = MemoryRecord(
+    id = id,
+    type = runCatching { MemoryType.valueOf(typeName) }.getOrDefault(MemoryType.PREFERENCE),
+    title = title,
+    content = content,
+    source = source,
+    timestamp = timestamp,
+    relevance = relevance,
+    confidence = confidence,
+    sensitivity = runCatching { SensitivityLevel.valueOf(sensitivityName) }.getOrDefault(SensitivityLevel.LOW),
+    retentionPolicy = retentionPolicy,
+    isConfirmed = isConfirmed,
+    isEnabled = isEnabled,
+)

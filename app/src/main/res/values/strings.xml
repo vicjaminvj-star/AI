@@ -1,0 +1,37 @@
+<resources>
+    <string name="app_name">Ask Haggler</string>
+    <string name="brand_wordmark">haggler</string>
+    <string name="home_heading_prefix">Ask </string>
+    <string name="home_heading_brand">Haggler</string>
+    <string name="home_subtitle">Understand me. Think with me. Act for me — with my permission.</string>
+    <string name="input_placeholder_home">Ask anything nearby…</string>
+    <string name="input_placeholder_followup">Ask a follow-up…</string>
+    <string name="input_placeholder_refine">Refine this plan…</string>
+    <string name="quick_action_cafe">Find a quiet\ncafé near me</string>
+    <string name="quick_action_deals">Best shopping\ndeals today</string>
+    <string name="quick_action_trip">Plan a\nshopping trip</string>
+    <string name="quick_action_events">What’s happening\naround me</string>
+    <string name="demo_ai_notice">Live Gemini AI · Sample demo listings</string>
+    <string name="demo_data_badge">Sample demo listing</string>
+    <string name="action_plan_cafe_hop">Plan a café hop</string>
+    <string name="action_plan_trip">Create a plan</string>
+    <string name="action_more_like_this">More like this</string>
+    <string name="action_show_on_map">Show on map</string>
+    <string name="action_compare">Compare options</string>
+    <string name="action_refine">Refine</string>
+    <string name="action_start_plan">Start Plan</string>
+    <string name="action_save_plan">Save plan</string>
+    <string name="action_saved_plan">Plan saved</string>
+    <string name="cd_back">Navigate back</string>
+    <string name="cd_profile">Open profile, saved places and history</string>
+    <string name="cd_more_options">More options</string>
+    <string name="cd_submit_query">Submit prompt</string>
+    <string name="cd_favourite">Save place</string>
+    <string name="cd_unfavourite">Remove from saved places</string>
+    <string name="cd_expand_stop">Toggle stop details</string>
+    <string name="cd_move_up">Move stop earlier</string>
+    <string name="cd_move_down">Move stop later</string>
+    <string name="cd_remove_stop">Remove stop</string>
+    <string name="cd_ai_sculpture">Organic Ask Haggler AI intelligence visual</string>
+    <string name="error_empty_query">Please enter a request first.</string>
+</resources>

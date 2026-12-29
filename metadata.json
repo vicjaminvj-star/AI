@@ -1,0 +1,6 @@
+{
+  "name": "Ask Haggler",
+  "description": "An organic AI-powered neighbourhood concierge for discovering cafés, deals, local events, and personalised multi-stop plans.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
