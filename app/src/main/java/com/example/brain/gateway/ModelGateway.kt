@@ -280,7 +280,7 @@ class GeminiFirebaseProvider : AiModelProvider {
 /**
  * Deterministic local mock [AiModelProvider] used strictly for offline automated testing
  * and verifying the model-independent gateway contract without paid API calls.
- * The running app defaults to [GeminiFirebaseProvider].
+ * The running app defaults to Haggler-controlled private inference; Gemini remains an explicit opt-in adapter.
  */
 class LocalMockAiProvider(
     private val customResponder: ((RoutingTier, String) -> String)? = null,
@@ -319,7 +319,7 @@ class LocalMockAiProvider(
  * usage monitoring, and provider abstraction.
  */
 class ModelGateway(
-    private val activeProvider: AiModelProvider = GeminiFirebaseProvider(),
+    private val activeProvider: AiModelProvider = HagglerPrivateInferenceProvider(),
 ) {
     private val responseCache = LinkedHashMap<String, GatewayResponse>(32, 0.75f, true)
 
