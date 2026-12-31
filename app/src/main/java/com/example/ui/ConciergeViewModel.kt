@@ -38,6 +38,8 @@ import com.example.data.model.PlanStop
 import com.example.data.model.ThemeMode
 import com.example.data.model.UserPreferences
 import com.example.data.model.WalkingPace
+import com.example.data.remote.HagglerApiClient
+import com.example.data.remote.HagglerPlaceMapper
 import com.example.data.repository.CommunityEventItem
 import com.example.data.repository.CommunityEventsCatalogue
 import com.example.data.repository.DemoCatalogue
@@ -56,6 +58,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.UUID
 
 private const val TAG = "ConciergeViewModel"
@@ -104,6 +107,26 @@ class ConciergeViewModel(
     fun clearLivePlaceCatalogue() {
         livePlaceCatalogue = null
         _uiState.update { it.copy(snackbarMessage = "Returned to clearly separate demo catalogue mode") }
+    }
+
+    /** Explicit opt-in live lookup. Caller must supply approved HTTPS API URL and area slug. */
+    fun fetchLivePlaceCatalogue(baseUrl: String, query: String, areaSlug: String) {
+        activeWorkflowJob?.cancel()
+        activeWorkflowJob = viewModelScope.launch {
+            _uiState.update { it.copy(isThinking = true, sculptureState = SculptureState.SEARCHING, snackbarMessage = null) }
+            try {
+                val response = withContext(Dispatchers.IO) { HagglerApiClient(baseUrl).ask(query, areaSlug) }
+                val mapped = HagglerPlaceMapper.map(response)
+                livePlaceCatalogue = mapped
+                _uiState.update { it.copy(isThinking = false, sculptureState = SculptureState.COMPLETED, snackbarMessage = "Fetched ${mapped.size} Haggler listings. Submit your request to Brain to use them.") }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                livePlaceCatalogue = null
+                Log.e(TAG, "Live Haggler catalogue fetch failed", e)
+                _uiState.update { it.copy(isThinking = false, sculptureState = SculptureState.ERROR, snackbarMessage = e.localizedMessage ?: "Live Haggler listings could not be loaded. Demo inventory was not substituted.") }
+            }
+        }
     }
 
     private var activeWorkflowJob: Job? = null
