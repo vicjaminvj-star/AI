@@ -314,6 +314,8 @@ class AiBrainOrchestrator(
                     logs = logs,
                     sharedContext = sharedContext,
                     catalogueText = catalogueText,
+                    placeCatalogue = placeCatalogue,
+                    placeCatalogue = placeCatalogue,
                     activePlan = activePlan,
                     startTime = startTime,
                     onStageChange = onStageChange,
@@ -449,7 +451,7 @@ class AiBrainOrchestrator(
         val idArray = json.getJSONArray("placeIds")
         val verifiedPlaces = buildList<NeighbourhoodPlace> {
             for (i in 0 until idArray.length()) {
-                val place = DemoCatalogue.byId(idArray.getString(i).trim())
+                val place = placeCatalogue.firstOrNull { it.id == idArray.getString(i).trim() }
                 if (place != null && this.none { existing -> existing.id == place.id }) {
                     add(place)
                 }
@@ -555,6 +557,7 @@ class AiBrainOrchestrator(
         logs: MutableList<ActivityLogRecord>,
         sharedContext: String,
         catalogueText: String,
+        placeCatalogue: List<NeighbourhoodPlace>,
         activePlan: ConciergePlan?,
         startTime: Long,
         onStageChange: (BrainLifecycleStage, SculptureState) -> Unit,
@@ -591,7 +594,7 @@ class AiBrainOrchestrator(
         val stops = buildList {
             for (i in 0 until stopsArr.length()) {
                 val obj = stopsArr.getJSONObject(i)
-                val place = DemoCatalogue.byId(obj.getString("placeId").trim()) ?: continue
+                val place = placeCatalogue.firstOrNull { it.id == obj.getString("placeId").trim() } ?: continue
                 val mins = obj.optInt("stayMinutes", place.suggestedStayMinutes).coerceIn(15, 180)
                 val tip = obj.optString("travelTip", "").trim().ifEmpty {
                     if (size == 0) "Start here · ${place.hours}" else "Short walk from stop $size"
