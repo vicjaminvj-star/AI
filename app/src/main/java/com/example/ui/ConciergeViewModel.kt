@@ -93,6 +93,18 @@ class ConciergeViewModel(
     private val dao = AppDatabase.getInstance(application).conciergeDao()
     private val preferencesRepo = PreferencesRepository(application)
     private val brain = AiBrainOrchestrator()
+    private var livePlaceCatalogue: List<NeighbourhoodPlace>? = null
+
+    /** Inject only verified Haggler API results; null keeps the app's current demo mode. */
+    fun setLivePlaceCatalogue(places: List<NeighbourhoodPlace>) {
+        livePlaceCatalogue = places.toList()
+        _uiState.update { it.copy(snackbarMessage = "Loaded ${places.size} Haggler listings into Brain context") }
+    }
+
+    fun clearLivePlaceCatalogue() {
+        livePlaceCatalogue = null
+        _uiState.update { it.copy(snackbarMessage = "Returned to clearly separate demo catalogue mode") }
+    }
 
     private var activeWorkflowJob: Job? = null
 
@@ -311,6 +323,7 @@ class ConciergeViewModel(
                             state.copy(activeToolName = toolName, aiSentiment = sentiment)
                         }
                     },
+                    placeCatalogue = livePlaceCatalogue ?: DemoCatalogue.allPlaces,
                 )
 
                 val newApprovals = result.proposedApprovals.associateBy { it.id }
