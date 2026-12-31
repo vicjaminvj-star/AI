@@ -315,7 +315,6 @@ class AiBrainOrchestrator(
                     sharedContext = sharedContext,
                     catalogueText = catalogueText,
                     placeCatalogue = placeCatalogue,
-                    placeCatalogue = placeCatalogue,
                     activePlan = activePlan,
                     startTime = startTime,
                     onStageChange = onStageChange,
