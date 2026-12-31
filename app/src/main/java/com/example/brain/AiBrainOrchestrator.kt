@@ -58,6 +58,7 @@ class AiBrainOrchestrator(
         onStageChange: (BrainLifecycleStage, SculptureState) -> Unit,
         onPreliminaryResponse: (BrainTurnResponse) -> Unit = {},
         onToolCall: (toolName: String?, sentiment: AiSentiment) -> Unit = { _, _ -> },
+        placeCatalogue: List<NeighbourhoodPlace> = DemoCatalogue.allPlaces,
     ): OrchestrationResult {
         val startTime = System.currentTimeMillis()
         val trace = mutableListOf<BrainLifecycleStage>()
@@ -190,7 +191,7 @@ class AiBrainOrchestrator(
         onStageChange(BrainLifecycleStage.TOOL_SELECTION, SculptureState.PROCESSING)
         trace += BrainLifecycleStage.TOOL_SELECTION
 
-        val catalogueText = DemoCatalogue.allPlaces.joinToString("\n") { p ->
+        val catalogueText = placeCatalogue.joinToString("\n") { p ->
             "${p.id}|${p.name}|${p.category.label}|${p.distanceLabel}|${p.rating}|${p.noiseLevel.substringBefore(" ·")}|${p.offer.badgeValue} ${p.offer.badgeSuffix}|v=${p.offer.verifiedVisit}"
         }
 
